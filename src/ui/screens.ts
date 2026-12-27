@@ -1,16 +1,26 @@
+// Every screen and dialog around a duel, from the title to the result.
 import './screens.css'
 import { codeIn } from '../friend.ts'
-import { RIVALS } from '../rules/ladder.ts'
+import { portal } from '../portal.ts'
+import type { Twist } from '../rules/fight.ts'
+import { GIFT, levelOf, MAX_LEVEL, pointsLeft, powerOf, xpFor } from '../rules/growth.ts'
+import { BATTLES, HARD, type Battle, type Foe } from '../rules/ladder.ts'
+import { rankOf } from '../rules/rank.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { spellOf, type SpellType } from '../rules/spells.ts'
-import type { Next, Progress, Screens, Settings } from '../types.ts'
+import type { Choice, Next, Opponent, Progress, Screens, Settings } from '../types.ts'
+import { growthWaiting } from './grimoire.ts'
 import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
 
 // ---- drawings ----
 
 const icon = (path: string, cls = '', color = 'currentColor') =>
   `<svg class="rc-icon ${cls}" viewBox="0 0 64 64" aria-hidden="true"><path fill="${color}" fill-rule="evenodd" d="${path}"/></svg>`
+/** The small screen on every button that plays an ad. */
+const AD = icon('M4 10H60V54H4ZM25 21V43L44 32Z', 'rc-ad')
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1)
+/** Names come from other players and other data: never as markup. */
+const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const rune = (id: string) => `M${GLYPHS[id].map((p) => `${p.x} ${p.y}`).join('L')}`
 
 /** Hat or hair on a 100x100 square, then the colours of coat and eyes. */
@@ -24,15 +34,21 @@ const LOOKS: Record<string, [string, string, string]> = {
   isaura: ['M16 47C30 38 70 38 84 47C75 40 78 20 90 5C70 6 58 17 50 30C42 17 30 6 10 5C22 20 25 40 16 47Z', '#b03048', '#ff9a4e'],
   friend: ['M2 47C24 34 34 36 38 32L51 0L62 32C66 36 76 34 98 47C74 52 26 52 2 47Z', '#8a2f52', '#54e0ff'],
   vesper: ['M2 47C24 34 34 36 38 32L51 0L62 32C66 36 76 34 98 47C74 52 26 52 2 47Z', '#33408f', '#c9a2ff'],
+  // Torn leaves for a crown.
+  page: ['M26 46L12 16L28 22L30 4L42 20L51 2L59 21L72 6L72 24L89 17L74 46L66 40L58 45L50 39L42 45L34 40Z', '#d9c69a', '#a6ff1a'],
+  player: ['M2 47C24 34 34 36 38 32L51 0L62 32C66 36 76 34 98 47C74 52 26 52 2 47Z', '#2f4fc4', '#ffb52e'],
 }
-const bust = ({ id }: { id: string }, unknown = false) => {
+/** echo: the colour of a ghost, which wears the face of a mage it saw. */
+export const bust = ({ id }: { id: string }, unknown = false, echo: number | null = null) => {
   const [hat, coat, eyes] = LOOKS[id] ?? LOOKS.vesper
-  const [cloth, glow] = unknown ? ['#0c0820', '#54447f'] : [coat, eyes]
+  const ghost = echo === null || unknown ? null : `#${echo.toString(16).padStart(6, '0')}`
+  const [cloth, glow] = unknown ? ['#0c0820', '#54447f'] : ghost ? [ghost, '#fff'] : [coat, eyes]
   return `
   <svg class="rc-bust" viewBox="0 0 100 100" aria-hidden="true">
-    <circle cx="50" cy="52" r="46" fill="${unknown ? '#2a2146' : '#6d5bb0'}" stroke="#0c0820" stroke-width="4"/>
-    ${unknown ? '' : '<path d="M50 6A46 46 0 0 1 96 52A46 46 0 0 1 82 85A46 46 0 0 0 50 6Z" fill="#8b74c4"/>'}
-    <g stroke="#0c0820" stroke-width="4" stroke-linejoin="round">
+    <circle cx="50" cy="52" r="46" fill="${unknown || ghost ? '#2a2146' : '#6d5bb0'}" stroke="#0c0820" stroke-width="4"/>
+    ${unknown || ghost ? '' : '<path d="M50 6A46 46 0 0 1 96 52A46 46 0 0 1 82 85A46 46 0 0 0 50 6Z" fill="#8b74c4"/>'}
+    ${ghost ? `<circle cx="50" cy="52" r="40" fill="none" stroke="${ghost}" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>` : ''}
+    <g stroke="${ghost ?? '#0c0820'}" stroke-width="${ghost ? 2 : 4}" stroke-linejoin="round"${ghost ? ' fill-opacity=".55"' : ''}>
       <path d="M16 83C22 74 36 71 50 71C64 71 78 74 84 83A46 46 0 0 1 16 83Z" fill="${cloth}"/>
       <ellipse cx="50" cy="55" rx="16" ry="19" fill="#160d2b"/><path d="${hat}" fill="${cloth}"/>
     </g>
@@ -120,7 +136,12 @@ const HELP = `
     <li><div class="rc-art">${GUARD_ART}</div><div><h3>Block, or throw it back</h3><p>Hold <b>Space</b> or the shield button to block. Tap it just before a strike lands to send it back.</p></div></li>
     <li class="rc-wide"><div class="rc-art">${TRIANGLE_ART}</div><div><h3>Read your rival</h3><p>The mark over their head shows what is coming. Strikes interrupt hexes, hexes slip past guards, guards stop strikes.</p></div></li>
     <li><div class="rc-art">${PACE_ART}</div><div><h3>Keep your rhythm</h3><p>Spells cost mana, and a used page rests. Perfect runes and parries fill your focus: when full, your next big spell surges.</p></div></li>
-  </ol>`
+  </ol>
+  <ul class="rc-more">
+    <li><b>Levels</b> Duels give experience. Each new level brings a point for health, mana or guard.</li>
+    <li><b>Ink</b> Ink makes spells stronger in the grimoire, and can get you back up after a fall.</li>
+    <li><b>Ranked</b> Duel other players for rank. If nobody turns up, a bot steps in, and says so.</li>
+  </ul>`
 
 const choice = (name: string, heading: string, options: [string, string][]) => `
   <fieldset class="rc-choice"><legend>${heading}</legend>${options
@@ -156,6 +177,23 @@ const tipsFor = (pages: string[]) => TIPS.flatMap(([type, title, text], i) => {
   ]
 })
 
+export const TWISTS: Record<Twist, string> = {
+  thin: 'Mana is scarce: it comes back slowly for both of you.',
+  storm: 'A mana storm: it pours back fast for both of you.',
+  crumbling: 'The ceiling gives way early, so don’t take your time.',
+  glass: 'Glass duel: you both start with half your health.',
+  veiled: 'Veiled: the mark only says that a spell is coming, not what.',
+  gauntlet: 'Two opponents, one after the other. Your health carries over.',
+}
+
+const rankName = (rating: number) => {
+  const { name, step } = rankOf(rating)
+  return step ? `${name} ${'I'.repeat(step)}` : name
+}
+const clockText = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+/** How full the experience bar is within a level, 0 to 1. */
+const share = (xp: number, level: number) => (level >= MAX_LEVEL ? 1 : (xp - xpFor(level)) / (xpFor(level + 1) - xpFor(level)))
+
 const ENDINGS = {
   win: { word: 'Victory', line: (name: string) => `${name} is beaten.` },
   lose: { word: 'Defeat', line: (name: string) => `${name} wins this one.` },
@@ -182,7 +220,7 @@ const KEY = 'runeclash.settings'
 function load(): Settings {
   let raw: Partial<Record<keyof Settings, unknown>> | null = null
   try {
-    raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    raw = JSON.parse(portal.store.getItem(KEY) ?? 'null')
   } catch {} // blocked or broken storage: start fresh
   const level = (v: unknown, normal: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : normal)
   return {
@@ -216,7 +254,6 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   const help = dialog('help', 'How to play', HELP)
   help.querySelector('.rc-body')!.setAttribute('tabindex', '0')
   const options = dialog('settings', 'Settings', SETTINGS)
-  const rivals = dialog('rivals', 'Rivals', '<ol class="rc-climb rc-list"></ol>')
   const pause = dialog('pause', 'Paused', `
     <div class="rc-list">
       <button type="button" class="rc-button rc-main" data-close autofocus>Back to the duel</button>
@@ -225,19 +262,18 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       <button type="button" class="rc-button" data-open="leave">Leave the duel</button>
     </div>`)
   const leave = dialog('leave', 'Leave the duel?', `
-    <p>You give up this duel. Your pages are safe.</p>
+    <p></p>
     <div class="rc-list">
       <button type="button" class="rc-button rc-main" data-close autofocus>Keep fighting</button>
       <button type="button" class="rc-button" data-leave>Leave</button>
     </div>`)
-  const dialogs = { help, settings: options, rivals, pause, leave }
+  const dialogs = { help, settings: options, pause, leave }
   const isOpen = () => Object.values(dialogs).some((d) => d.open)
   const closeAll = () => Object.values(dialogs).reverse().forEach((d) => d.close())
 
   function open(name: keyof typeof dialogs): void {
     dialogs[name].showModal()
     if (name === 'help') help.querySelector('.rc-body')!.scrollTop = 0
-    if (name === 'rivals') rivals.querySelector<HTMLElement>('[data-first]')!.focus()
   }
   root.addEventListener('click', (event) => {
     const name = (event.target as Element).closest<HTMLElement>('[data-open]')?.dataset.open
@@ -248,10 +284,8 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key]
     const list = (event.target as Element).closest('.rc-list')
     if (!step || !list) return
-    const buttons = [...list.querySelectorAll('button')]
-    // The upright ladder is climbed from the bottom, so its first rung is the lowest.
-    const flipped = event.key.length < 10 && getComputedStyle(list).flexDirection === 'column-reverse'
-    buttons[(buttons.indexOf(event.target as HTMLButtonElement) + (flipped ? -step : step) + buttons.length) % buttons.length].focus()
+    const buttons = [...list.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    buttons[(buttons.indexOf(event.target as HTMLButtonElement) + step + buttons.length) % buttons.length]?.focus()
     event.preventDefault()
   })
 
@@ -281,7 +315,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     else settings[name as 'volume' | 'music'] = Number(value) / 100
     paint()
     try {
-      localStorage.setItem(KEY, JSON.stringify(settings))
+      portal.store.setItem(KEY, JSON.stringify(settings))
     } catch {} // blocked or full: the choice still holds for this visit
     onSettings(settings)
   })
@@ -306,10 +340,10 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   })
 
   /**
-   * Show a full screen until one of its choices is made. The chosen button may also sit in the rivals dialog.
-   * until can take the screen down before that: then its reason is the answer.
+   * Show a full screen until one of its choices is made.
+   * until can take the screen down before that: then its reason is the answer. reopened: the grimoire has been closed again.
    */
-  function ask(name: string, label: string, html: string, until?: AbortSignal): Promise<string> {
+  function ask(name: string, label: string, html: string, until?: AbortSignal, reopened?: () => void): Promise<string> {
     const el = document.createElement('section')
     el.className = `rc-screen rc-${name}`
     el.setAttribute('aria-label', label)
@@ -333,6 +367,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           el.hidden = true
           await (reading = openBook())
           el.hidden = false
+          reopened?.()
           button.focus({ preventScroll: true })
           return
         }
@@ -347,15 +382,16 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     <li class="rc-${s.type}">${icon(TYPE_ICON[s.type], 'rc-type')}<div><strong>${s.name}</strong><span><b>${s.weight === 'grand' ? `Grand ${s.type}` : cap(s.type)}</b><i>${s.weave.map((e) => icon(ELEMENT_ICON[e], '', ELEMENT_COLOR[e])).join('')}</i></span></div></li>`).join('')
 
   let together = false
-  function drawClimb(beaten: number): void {
-    rivals.querySelector('ol')!.innerHTML = RIVALS.map((r, i) => {
-      const state = i < beaten ? 'beaten' : i === beaten ? 'next' : 'locked'
-      const first = i === Math.min(beaten, RIVALS.length - 1) ? 'data-first' : ''
-      const inside = `${bust(r, state === 'locked')}<strong>${state === 'locked' ? 'Unknown' : r.name}</strong><em>${{ beaten: 'Beaten', next: 'Next', locked: '' }[state]}</em>`
-      return `<li class="rc-${state}" style="--i:${i}">${state === 'locked'
-        ? `<div class="rc-rung">${inside}</div>`
-        : `<button type="button" class="rc-rung" data-choice="${r.id}" ${first}>${inside}</button>`}</li>`
-    }).join('')
+  /** The progress the title was last shown with. It is changed in place, so it stays true. */
+  let me: Progress | null = null
+  const face = (foe: Foe) => bust({ id: foe.mage }, false, foe.echo)
+  const one = (selector: string) => root.querySelector<HTMLElement>(selector)!
+
+  /** Where the story stands, under the Fight button. */
+  function upNext(next: Battle): string {
+    const chapter = BATTLES.filter((b) => b.chapter === next.chapter)
+    const where = next.chapter ? `Chapter ${next.chapter}, battle ${chapter.indexOf(next) + 1} of ${chapter.length}` : 'Your first lesson'
+    return `${esc([...new Set(next.foes.map((f) => f.name))].join(' and '))}<small>${where}</small>`
   }
 
   return {
@@ -363,21 +399,48 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     get paused() {
       return !pauseButton.hidden && !together && isOpen()
     },
-    async menu({ beaten }: Progress) {
-      drawClimb(beaten)
-      const next = RIVALS.at(beaten)
-      const id = await ask('title', 'Runeclash', `
+    async menu(progress, gift) {
+      me = progress
+      const next = BATTLES.at(progress.won)
+      const offer = `${AD}Watch an ad for ${GIFT} ink`
+      let el: HTMLElement
+      const refresh = () => {
+        el.querySelector('.rc-wallet')!.textContent = `Level ${levelOf(progress.xp)} · ${progress.ink} ink`
+        const waiting = growthWaiting(progress)
+        el.querySelector<HTMLElement>('.rc-new')!.hidden = !waiting
+        el.querySelector('[data-choice="book"]')!.setAttribute('aria-label', waiting ? 'Grimoire, something to spend' : 'Grimoire')
+      }
+      const asked = ask('title', 'Runeclash', `
         <h1>${LOGO}</h1>
         <div class="rc-list">
-          <button type="button" class="rc-fight" data-first ${next ? `data-choice="${next.id}"` : 'data-open="rivals"'}>
-            ${next ? bust(next) : icon(TYPE_ICON.strike)}<strong>Fight</strong> <span>${next ? next.name : 'Choose any rival'}</span></button>
-          ${button('data-choice="friend"', 'Duel a friend')}
-          <div class="rc-pair">
-            ${button('data-open="rivals"', 'Rivals')}${button('data-choice="book"', 'Grimoire')}
+          <button type="button" class="rc-fight" data-first data-choice="${next ? 'next' : 'map'}">
+            ${next ? face(next.foes[0]) : icon(TYPE_ICON.strike)}<strong>Fight</strong> <span>${next ? upNext(next) : 'Choose any battle'}</span></button>
+          <div class="rc-pair ${progress.won || progress.xp ? '' : 'rc-quiet'}">
+            ${button('data-choice="map"', 'Story')}${button('data-choice="ranked"', `Ranked<small>${rankName(progress.rating)}</small>`)}
+            ${button('data-choice="friend"', 'Duel a friend')}${button('data-choice="book"', 'Grimoire<i class="rc-new" aria-hidden="true">!</i>')}
             ${button('data-open="help"', 'How to play')}${button('data-open="settings"', 'Settings')}
           </div>
-        </div>`)
-      return id === 'friend' ? id : RIVALS.find((r) => r.id === id)!
+          <p class="rc-wallet"></p>
+          ${gift ? `${button('data-gift', offer)}<p class="rc-gift" role="status"></p>` : ''}
+        </div>`, undefined, () => refresh())
+      el = one('.rc-title')
+      refresh()
+      const claim = el.querySelector<HTMLButtonElement>('[data-gift]')
+      claim?.addEventListener('click', async () => {
+        claim.disabled = true
+        claim.textContent = 'Playing the ad…'
+        const got = await gift!().catch(() => 0)
+        el.querySelector('.rc-gift')!.textContent = got ? `${got} ink for you. Come back tomorrow.` : 'The ad didn’t finish, so no gift yet. Sorry about that.'
+        if (got) claim.remove()
+        else {
+          claim.disabled = false
+          claim.innerHTML = offer
+        }
+        refresh()
+        el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
+      })
+      const answer = await asked
+      return answer === 'next' ? { battle: next!, hard: false } : (answer as Exclude<Choice, object>)
     },
     lobby(friend, code, invited, pages) {
       const done = new AbortController()
@@ -391,18 +454,18 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         </div>
         <h1>Duel a friend</h1>
         <div class="rc-panel">
-          ${invited ? `<p>You are joining duel <b class="rc-code">${code}</b></p>` : `
+          ${invited ? `<p>You are joining duel <b class="rc-code">${esc(code)}</b></p>` : `
           <label>Send your friend this link<input class="rc-link" readonly></label>
           ${button('data-copy data-first', 'Copy the link', true)}
           <p class="rc-local" hidden>This link only works on this computer. To let others on your Wi-Fi in, start the game with <b>npm run play</b>.</p>
-          <p>or tell them the code <b class="rc-code">${code}</b></p>`}
+          <p>or tell them the code <b class="rc-code">${esc(code)}</b></p>`}
           <p class="rc-status" role="status"></p>
         </div>
         ${invited ? '' : `
         <form class="rc-panel"><label>Did a friend send you a code?<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
           <button class="rc-button">Join</button><p class="rc-wrong" role="alert"></p></form>`}
         <div class="rc-list">${back}</div>`, done.signal)
-      const el = root.querySelector('.rc-lobby')!
+      const el = one('.rc-lobby')
       const link = el.querySelector<HTMLInputElement>('.rc-link')
       let asleep: boolean | null = null
       friend.changed = () => {
@@ -413,8 +476,9 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         }
         el.querySelector('.rc-status')!.textContent = friend.status
         if (!link) return
-        link.value = `${friend.home ?? location.origin}${location.pathname}#duel=${code}`
-        el.querySelector<HTMLElement>('.rc-local')!.hidden = friend.home !== null
+        const own = portal.invite(code)
+        link.value = own ?? `${friend.home ?? location.origin}${location.pathname}#duel=${code}`
+        el.querySelector<HTMLElement>('.rc-local')!.hidden = own !== null || friend.home !== null
       }
       friend.changed()
 
@@ -451,18 +515,22 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       return asked.finally(() => clearInterval(timer))
     },
     meet(friend, progress) {
+      me = progress
       const done = new AbortController()
       const asked = ask('versus rc-friendly', 'Your friend is here', `
-        <div class="rc-intro">${bust({ id: 'friend' })}<div><h1>Your friend</h1><p role="status"></p></div></div>
-        <div class="rc-brings"><h2>What they bring</h2><ul></ul></div>
+        <div class="rc-foes" tabindex="0"><div class="rc-foe">
+          <div class="rc-intro">${bust({ id: 'friend' })}<div><h1></h1><p role="status"></p></div></div>
+          <div class="rc-brings"><h2>What they bring</h2><ul></ul></div>
+        </div></div>
         <div class="rc-list">${button('data-ready data-first', 'Ready', true)}${button('data-choice="book"', 'Change pages')}${button('data-open="help"', 'How to play')}${button('data-choice="back"', 'Leave')}</div>`, done.signal)
-      const el = root.querySelector('.rc-friendly')!
+      const el = one('.rc-friendly')
       const ready = el.querySelector<HTMLButtonElement>('[data-ready]')!
       let shown = ''
       friend.changed = () => {
         if (friend.over.aborted || friend.duel) return done.abort('')
         const theirs = friend.theirs!
-        el.querySelector('.rc-intro p')!.textContent = theirs.ready ? 'Ready, and waiting for you.' : 'Still choosing their pages.'
+        el.querySelector('h1')!.textContent = theirs.name
+        el.querySelector('.rc-intro p')!.textContent = `Level ${theirs.level}. ${theirs.ready ? 'Ready, and waiting for you.' : 'Still choosing their pages.'}`
         if (shown !== theirs.book.join()) el.querySelector('ul')!.innerHTML = brings(theirs.book)
         shown = theirs.book.join()
       }
@@ -470,34 +538,166 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       ready.addEventListener('click', () => {
         ready.textContent = 'Waiting…'
         ready.disabled = el.querySelector<HTMLButtonElement>('[data-choice="book"]')!.disabled = true
-        friend.show({ book: progress.equipped, ready: true })
+        friend.show({
+          book: progress.equipped, name: portal.name ?? progress.name, level: levelOf(progress.xp), rating: progress.rating, power: powerOf(progress), ready: true,
+        })
       })
       return asked
     },
+    async search(progress, seconds, found) {
+      const asked = ask('lobby rc-asleep rc-search', 'Looking for a duel', `
+        <div class="rc-loading">
+          <div class="rc-tip"></div>
+          <div class="rc-bar" role="progressbar" aria-label="Looking for a duel"><i></i></div>
+          <p class="rc-waking"><b>Looking for a duel… <span class="rc-elapsed"></span></b>If nobody turns up in ${seconds} seconds, a bot steps in.</p>
+          <div class="rc-list">${button('data-choice="back" data-first', 'Cancel')}</div>
+        </div>`, found)
+      const el = one('.rc-search')
+      const tips = tipsFor(progress.equipped)
+      const first = Math.floor(Math.random() * tips.length)
+      let passed = 0
+      const tick = () => {
+        if (passed % TIP === 0) el.querySelector('.rc-tip')!.innerHTML = tips[(first + passed / TIP) % tips.length]
+        el.querySelector('.rc-elapsed')!.textContent = clockText(passed)
+        el.querySelector<HTMLElement>('.rc-bar i')!.style.width = `${Math.min(100, (100 * passed) / seconds)}%`
+        passed++
+      }
+      tick()
+      const timer = setInterval(tick, 1000)
+      return asked.finally(() => clearInterval(timer))
+    },
+    async matched(you, them) {
+      const card = (mage: Opponent, look: string, bot = false) => `
+        <div class="rc-card">${bust({ id: look })}<h2>${esc(mage.name)}</h2><p>Level ${mage.level}</p><p>${rankName(mage.rating)}</p>${bot ? '<b class="rc-bot">Bot</b>' : ''}</div>`
+      await ask('matched', `${you.name} against ${them.name}${them.bot ? ', a bot' : ''}`,
+        `<div class="rc-pairing" tabindex="-1" data-first>${card(you, 'player')}<strong>vs</strong>${card(them, them.mage, them.bot)}</div>`,
+        AbortSignal.timeout(3000))
+    },
     async notice(text) {
-      await ask('notice', text, `<p class="rc-line" role="alert">${text}</p><div class="rc-list">${button('data-choice="ok" data-first', 'Back to the title', true)}</div>`)
+      await ask('notice', text, `<p class="rc-line" role="alert">${esc(text)}</p><div class="rc-list">${button('data-choice="ok" data-first', 'Back to the title', true)}</div>`)
     },
-    async versus(rival) {
-      await ask('versus', `Your rival: ${rival.name}`, `
-        <div class="rc-intro">${bust(rival)}<div><h1>${rival.name}</h1><p>${rival.line}</p></div></div>
-        <div class="rc-brings">
-          <h2>What to expect</h2>
-          <ul>${brings(rival.book)}</ul>
+    async versus(battle, hard) {
+      const level = me && levelOf(me.xp)
+      const foes = battle.foes.map((foe, i) => `
+        <div class="rc-foe">
+          <div class="rc-intro">${face(foe)}<div><h1>${esc(foe.name)}</h1>
+            <p class="rc-levels">Level ${foe.level + (hard ? HARD : 0)}${level ? ` · you: ${level}` : ''}</p>
+            ${i ? '' : `<p>${esc(battle.line)}</p>`}</div></div>
+          <div class="rc-brings">
+            <h2>${battle.foes.length > 1 ? `${i ? 'Then' : 'First'}, what they bring` : 'What to expect'}</h2>
+            <ul>${foe.book ? brings(foe.book) : '<li class="rc-own"><strong>Your own pages</strong></li>'}</ul>
+          </div>
+        </div>`).join('')
+      const rule = [hard ? 'Hard: they are stronger and quicker.' : '', battle.twist ? TWISTS[battle.twist] : ''].join(' ').trim()
+      const answer = await ask(`versus ${battle.foes.length > 1 ? 'rc-two' : ''}`, `Your opponent: ${battle.foes.map((f) => f.name).join(', then ')}`, `
+        <div class="rc-foes" tabindex="0">${rule ? `<p class="rc-rule">${rule}</p>` : ''}${foes}</div>
+        <div class="rc-list">${button('data-choice="duel" data-first', 'Duel', true)}${button('data-choice="book"', 'Change pages')}${button('data-choice="back"', 'Back')}</div>`)
+      return answer === 'back' ? answer : ''
+    },
+    async fallen(name, price, ad) {
+      if (price === null && !ad) return 'no'
+      // No button has the focus at first: a key still meant for the duel must not choose, least of all an ad.
+      return (await ask('notice rc-fallen', 'You fell', `
+        <h1>You fell</h1>
+        <p class="rc-line">${esc(name)} has you down. Get back up with half your health? Only once.</p>
+        <div class="rc-list" role="group" aria-label="Get back up?" tabindex="-1" data-first>
+          ${price === null ? '' : button('data-choice="ink"', `Get up for ${price} ink`)}
+          ${ad ? button('data-choice="ad"', `${AD}Get up: watch an ad`) : ''}
+          ${button('data-choice="no"', 'Give up')}
         </div>
-        <div class="rc-list">${button('data-choice="duel" data-first', 'Duel', true)}${button('data-choice="book"', 'Change pages')}</div>`)
+        ${price === null || !me ? '' : `<p class="rc-wallet">You have ${me.ink} ink.</p>`}`)) as 'ink' | 'ad' | 'no'
     },
-    async result(outcome, name, { seconds, parries, perfects }, withFriend) {
+    async result({ outcome, name, facts, mode, earned, xp, rating, double }) {
       const { word, line } = ENDINGS[outcome]
       const fact = (value: string | number, name: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`
-      const again = (main: boolean) => button(`data-choice="again" ${main ? 'data-first' : ''}`, main && !withFriend ? 'Try again' : 'Fight again', main)
-      const on = (main: boolean) => button(`data-choice="ladder" ${main ? 'data-first' : ''}`, main ? 'Continue' : 'Back to the title', main)
-      return (await ask(`result rc-${outcome}`, word, `
-        <div class="rc-ending">${ENDING_ART[outcome]}<h1>${word}</h1></div>
-        <p class="rc-line">${line(name)}</p>
-        <dl class="rc-facts">${fact(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, 'Time')}${fact(parries, 'Parries')}${fact(perfects, 'Perfect runes')}</dl>
-        <div class="rc-list">${outcome === 'win' && !withFriend ? on(true) + again(false) : again(true) + on(false)}</div>`)) as Next
+      const before = levelOf(xp.before)
+      const after = levelOf(xp.after)
+      const toSpend = () => {
+        const points = me ? pointsLeft(me) : after - before
+        return points ? `${points} ${points === 1 ? 'point' : 'points'} to spend` : ''
+      }
+      const [main, other]: [Next, string][] = mode === 'story' && outcome === 'win' ? [['ladder', 'Continue'], ['again', 'Fight again']]
+        : mode === 'story' ? [['again', 'Try again'], ['ladder', 'Back to the title']]
+          : [['again', mode === 'ranked' ? 'Next duel' : 'Fight again'], ['ladder', 'Back']]
+      let ranked = ''
+      if (rating) {
+        const change = rating.after - rating.before
+        const now = rankName(rating.after)
+        const moved = now === rankName(rating.before) ? now : `${change > 0 ? 'Promoted to' : 'Down to'} ${now}`
+        ranked = `<p class="rc-rank"><b>${moved}</b> <span>· rating ${change < 0 ? '−' : '+'}${Math.abs(change)}</span></p>`
+      }
+      const offer = `${AD}Double it: watch an ad`
+      const asked = ask(`result rc-${outcome}`, word, `
+        <div class="rc-head">
+          <div class="rc-ending">${ENDING_ART[outcome]}<h1>${word}</h1></div>
+          <p class="rc-line">${line(esc(name))}</p>
+        </div>
+        <div class="rc-sum">
+          <dl class="rc-facts">${fact(clockText(facts.seconds), 'Time')}${fact(facts.parries, 'Parries')}${fact(facts.perfects, 'Perfect runes')}</dl>
+          <div class="rc-xp">
+            <p><b class="rc-level">Level ${before}</b><span>+${earned.xp} experience</span></p>
+            <div class="rc-bar" role="progressbar" aria-label="Experience"><i></i></div>
+            <p class="rc-up" role="status"></p>
+            ${after > before && toSpend() ? button('data-choice="book" data-spend hidden', toSpend()) : ''}
+          </div>
+          ${ranked}
+          <p class="rc-ink"><b>+${earned.ink} ink</b>${earned.firstWin ? ' · first win today, doubled' : ''}</p>
+          ${double === null ? '' : `${button('data-double', offer)}<p class="rc-doubled" role="status"></p>`}
+        </div>
+        <div class="rc-list">${button(`data-choice="${main[0]}" data-first`, main[1], true)}${button(`data-choice="${other[0]}"`, other[1])}</div>`, undefined, () => {
+        const spend = root.querySelector<HTMLElement>('[data-spend]')
+        if (!spend) return
+        spend.textContent = toSpend()
+        if (!toSpend()) spend.hidden = true
+      })
+      const el = one('.rc-result')
+
+      const fill = el.querySelector<HTMLElement>('.rc-xp i')!
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const grow = async (from: number, to: number) => {
+        fill.style.width = `${to * 100}%`
+        if (!calm) await fill.animate([{ width: `${from * 100}%` }, { width: `${to * 100}%` }], { duration: 700, easing: 'ease-out' }).finished.catch(() => {})
+      }
+      void (async () => {
+        let from = share(xp.before, before)
+        for (let level = before; level < after; level++, from = 0) {
+          await grow(from, 1)
+          el.querySelector('.rc-level')!.textContent = `Level ${level + 1}`
+          el.querySelector('.rc-up')!.textContent = 'Level up!'
+          el.querySelector('[data-spend]')?.removeAttribute('hidden')
+        }
+        await grow(from, share(xp.after, after))
+      })()
+
+      const twice = el.querySelector<HTMLButtonElement>('[data-double]')
+      let timer: ReturnType<typeof setInterval> | undefined
+      if (twice && typeof double === 'number') {
+        let left = double
+        const tick = () => {
+          twice.innerHTML = `${offer} (${clockText(left)})`
+          if (left-- <= 0) twice.hidden = true // the next result brings the next offer
+        }
+        twice.disabled = true
+        tick()
+        timer = setInterval(tick, 1000)
+      } else if (twice && typeof double === 'function') twice.addEventListener('click', async () => {
+        twice.disabled = true
+        twice.textContent = 'Playing the ad…'
+        const watched = await double().catch(() => false)
+        el.querySelector('.rc-doubled')!.textContent = watched ? 'Doubled. Well earned.' : 'The ad didn’t finish, so no extra ink this time.'
+        if (watched) {
+          el.querySelector('.rc-ink b')!.textContent = `+${2 * earned.ink} ink`
+          twice.remove()
+        } else {
+          twice.disabled = false
+          twice.innerHTML = offer
+        }
+        el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
+      })
+      return (await asked.finally(() => clearInterval(timer))) as Next
     },
-    inDuel(on, leaving, shared = false) {
+    inDuel(on, leaving, shared = false, ranked = false) {
+      leave.querySelector('p')!.textContent = ranked ? 'Leaving counts as a loss. Your pages are safe.' : 'You give up this duel. Your pages are safe.'
       closeAll()
       together = shared
       pause.querySelector('h2')!.textContent = shared ? 'The duel goes on' : 'Paused'

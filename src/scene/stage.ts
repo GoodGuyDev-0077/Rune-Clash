@@ -14,7 +14,12 @@ const SHOTS: Record<Shot, number[]> = {
   victory: [-4.4, 0.55, 4, -2.35, 1.45, 0.65, 50, 0.7],
   defeat: [6, 0.6, 3, 2, 1.6, 0.2, 48, 0.7],
   book: [-1.5, 1.1, 5.5, -4.5, 4.2, -7, 44, 0.4],
+  talk: [1.75, 1.65, 0.95, 4, 1.45, -0.1, 34, 0.2],
+  last: [2.1, 0.9, 2.5, 4.6, 0.95, 0, 40, 0.5],
+  lastPlayer: [-3.4, 0.8, 3, -4.8, 0.95, 0, 40, 0.5],
 }
+/** The duel is still being shown: no moment to change the level of detail. */
+const inDuel = (shot: Shot) => shot === 'fight' || shot === 'last' || shot === 'lastPlayer'
 // samples: multisampling. pixels: the most to draw, in millions, however large the screen.
 const LEVELS = {
   low: { samples: 0, glow: false, shadows: 0, ratio: 1.5, pixels: 1, alive: false },
@@ -33,7 +38,10 @@ const MAIN_ONLY = 1, SCENERY = 2
 const FULL_ASPECT = 16 / 9
 const WIDEST_FOV = 62
 
-const { atan, exp, max, min, sin, tan } = Math
+/** The kick is a spring pushed once: how fast it swings, in radians per second, and how soon it rests. */
+const KICK_RATE = 24, KICK_DAMPING = 0.45
+
+const { atan, cos, exp, max, min, sin, tan } = Math
 const { degToRad, lerp, radToDeg } = THREE.MathUtils
 
 const LEAST_RATIO = 0.7
@@ -308,6 +316,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   let current: Shot = 'title'
   let trauma = 0
   let shakeTime = 0
+  let kicked = 0, kickSpeed = 0, kickSide = 1
   let lastFrame = 0
   let shadowAge = 0
   let turn = false
@@ -321,11 +330,11 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
     const still = calm.matches
     for (let i = 0; i < view.length; i++) {
       const goal = SHOTS[current][i]
-      // Exact critically damped spring, so the glide is the same at any frame rate.
+      // Exact critically damped spring, so the glide is the same at any frame rate. In real time: slow motion would hold it back.
       const rate = 4.5
       const offset = view[i] - goal
-      const push = (speed[i] + rate * offset) * clock.dt
-      const fade = exp(-rate * clock.dt)
+      const push = (speed[i] + rate * offset) * clock.realDt
+      const fade = exp(-rate * clock.realDt)
       view[i] = goal + (offset + push) * fade
       speed[i] = (speed[i] - rate * push) * fade
     }
@@ -346,6 +355,18 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
     }
     camera.lookAt(look)
 
+    if (kicked || kickSpeed) {
+      const swing = KICK_RATE * Math.sqrt(1 - KICK_DAMPING ** 2), drag = KICK_RATE * KICK_DAMPING, dt = clock.realDt
+      const a = kicked, b = (kickSpeed + drag * a) / swing, c = cos(swing * dt), s = sin(swing * dt), fade = exp(-drag * dt)
+      kicked = fade * (a * c + b * s)
+      kickSpeed = fade * swing * (b * c - a * s) - drag * kicked
+      if (Math.abs(kicked) + Math.abs(kickSpeed) / KICK_RATE < 1e-3) kicked = kickSpeed = 0
+      camera.fov *= 1 - 0.13 * kicked
+      camera.updateProjectionMatrix()
+      camera.translateZ(0.3 * kicked)
+      camera.translateX(0.22 * kickSide * kicked)
+      camera.rotateZ(0.035 * kickSide * kicked)
+    }
     if (trauma > 0) {
       trauma = max(0, trauma - clock.realDt * 1.5)
       shakeTime += clock.realDt
@@ -451,7 +472,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   const stage: Stage = {
     scene, camera, renderer,
     shot(name) {
-      const leaving = current === 'fight' && name !== 'fight'
+      const leaving = inDuel(current) && !inDuel(name)
       current = name
       if (leaving) settle()
       if (!calm.matches) return
@@ -461,9 +482,14 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
     },
     quality(wanted) {
       choice = wanted
-      if (current !== 'fight') settle()
+      if (!inDuel(current)) settle()
     },
     shake(amount) { if (!calm.matches) trauma = min(1, trauma + amount) },
+    kick(force) {
+      if (calm.matches) return
+      kickSide = -kickSide
+      kickSpeed = max(kickSpeed, force * KICK_RATE * 1.9) // so that it swings out to about the force
+    },
     lightUp(at, color, intensity) {
       if (intensity <= brightest.intensity) return
       brightest.at.copy(at)

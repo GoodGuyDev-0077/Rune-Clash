@@ -91,6 +91,7 @@ const LAND: Record<SpellType, Layer[]> = {
   strike: [
     { type: 'highpass', f: [1800], g: 0.7, r: 0.07 },
     { osc: 'sine', f: [115, 30], g: 0.85, r: 1 },
+    { osc: 'triangle', f: [210, 52], g: 0.55, r: 0.28 }, // the body of the blow, high enough for a phone
   ],
   ward: [{ osc: 'sine', f: [90, 70], g: 0.5, r: 0.8 }],
   // No sharp edge: it takes hold.
@@ -350,14 +351,25 @@ function recipes(): Record<string, Recipe> {
       },
     }
 
+  // Too heavy for one voice at a time: the thump is part of the sound, not another one on top.
+  const thump = (g: number, r: number): Layer[] => [
+    { osc: 'sine', f: [105, 34], g, r },
+    { osc: 'triangle', f: [240, 60], g: g * 0.6, r: r * 0.5 },
+    { type: 'lowpass', f: [700, 70], g: g * 1.8, r: r * 0.6 },
+  ]
+  all['hurt:heavy'] = { send: 0.12, copies: 2, make: (v) => v.layers([...HURT, ...thump(1.3, 0.5)], 1) }
+  all['hurt:last'] = {
+    send: 0.3,
+    make: (v) => v.layers([
+      ...HURT, ...thump(1.2, 1.3),
+      { type: 'highpass', f: [1500], g: 0.9, r: 0.06 },
+      { crackle: true, type: 'lowpass', f: [900, 120], g: 2, a: 0.05, r: 1.6 },
+    ], 1),
+  }
   all.hurt = {
     send: 0.08,
     copies: 2,
-    make: (v) => v.layers([
-      { osc: 'sine', f: [170, 50], g: 0.8, r: 0.2 },
-      { type: 'lowpass', f: [1400, 200], g: 1.4, r: 0.12 },
-      { osc: 'sawtooth', f: [260, 120], g: 0.1, a: 0.02, r: 0.13 },
-    ], 1.1),
+    make: (v) => v.layers(HURT, 1.1),
   }
   for (const [kind, layers] of Object.entries(CUES)) all['cue:' + kind] = { send: 0.15, make: (v) => v.layers(layers, 0.6, 0.7) }
   all.press = {
@@ -658,7 +670,12 @@ export function soundOn(ctx: BaseAudioContext, bank: Bank): Omit<Sound, 'unlock'
       cutThrough(0.4)
     },
 
-    hurt: (amount) => play('hurt', 1, 'hurt', Math.min(1.2, 0.3 + Math.max(0, amount) / 34), jitter()),
+    hurt(amount) {
+      const size = Math.min(1, Math.max(0, amount) / 30)
+      if (amount < 8) return play('hurt', 1, 'hurt', 0.3 + size, jitter())
+      play('hurt', 1, amount < 40 ? 'hurt:heavy' : 'hurt:last', 0.72 + 0.45 * size, (1.08 - 0.23 * size) * jitter())
+      duck(0.3 + 0.4 * size, 0.2 + 0.6 * size)
+    },
     cue: (kind) => play(kind, 1, 'cue:' + kind),
     press: () => play('press', 1, 'press', 1, jitter()),
     count: (left) => play('count', 1, left > 0 ? 'count:3' : 'count:0', 1, 1, true),
@@ -714,6 +731,12 @@ const WARN: Record<SpellType, Layer[]> = {
     { osc: 'sawtooth', f: [220, 147], g: 0.17, a: 0.02, r: 0.36, wob: [11, 130] },
   ],
 }
+
+const HURT: Layer[] = [
+  { osc: 'sine', f: [170, 50], g: 0.8, r: 0.2 },
+  { type: 'lowpass', f: [1400, 200], g: 1.4, r: 0.12 },
+  { osc: 'sawtooth', f: [260, 120], g: 0.1, a: 0.02, r: 0.13 },
+]
 
 const HORN: Layer[] = [
   { osc: 'sawtooth', f: [147, 147], g: 0.17, a: 0.04, r: 0.5 },

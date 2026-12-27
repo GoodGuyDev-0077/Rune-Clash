@@ -106,7 +106,7 @@
 .gr-stub:nth-child(2n) svg { scale: 1 -1; }
 .gr-stub:nth-child(3n) svg { width: 66%; }
 
-.gr-body { flex: 1; min-height: 0; display: flex; gap: 1em; align-items: center; }
+.gr-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; gap: 1em; align-items: safe center; }
 .gr-patch { flex: none; width: 17.5em; }
 .gr-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .8em; }
 .gr-facts { display: flex; flex-direction: column; gap: .5em; font-size: 1.05em; }
@@ -118,6 +118,42 @@
 .gr[data-stage=practise] .gr-left, .gr[data-stage=bound] .gr-left { justify-content: space-evenly; }
 .gr-left > .gr-text { padding: 0 .2em; font-size: 1.6em; }
 .gr-left > .gr-facts { padding: 0 .2em; font-size: 1.4em; gap: .7em; }
+
+/* ---- levels and ink ---- */
+.gr-left > .gr-head { align-items: center; }
+.gr-titles { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .8em; min-width: 0; }
+.gr .gr-mark { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; gap: .15em; }
+.gr-mark span { font-size: .9em; font-weight: 600; color: #c3c8f5; }
+.gr .gr-mark[aria-current=true] { background: #2a3080; }
+.gr-mark em { position: absolute; right: -.6em; top: -.6em; box-sizing: border-box; min-width: 1.6em; line-height: 1.4em; border-radius: 1em; background: var(--ember); border: 2px solid var(--ink); color: var(--ink); font-style: normal; font-weight: 900; }
+.gr-up { position: absolute; right: .2em; top: .2em; width: .8em; height: .7em; background: var(--ember); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.gr-next { color: #ffd773; white-space: nowrap; }
+.gr-pips { display: flex; align-items: center; gap: .3em; }
+.gr-pips i { flex: none; width: .5em; height: .5em; rotate: 45deg; background: #0f1138; border: 2px solid #6a74c8; }
+.gr-pips .gr-sealed { background: var(--brass); border-color: #ffe2a0; }
+.gr-numbers { display: flex; flex-direction: column; gap: .8em; }
+.gr-grow { display: flex; align-items: center; justify-content: space-between; gap: .6em; min-height: max(48px, 3em); border-top: 1.5px solid var(--line); padding-top: .4em; text-align: left; }
+.gr-grow p:first-child { min-width: 0; display: flex; flex-direction: column; gap: .2em; line-height: 1; }
+.gr-grow p:first-child span { color: #c3c8f5; }
+.gr .gr-grow .gr-main { flex: none; padding: 0 .8em; }
+.gr-side .gr-grow { flex-direction: column; align-items: stretch; text-align: center; }
+.gr-side .gr-grow p:first-child { flex-direction: row; justify-content: space-between; gap: .6em; }
+.gr-short { line-height: 1.15; text-align: right; color: var(--brass); }
+.gr-right .gr-head .gr-type { font-size: 1.15em; }
+.gr-right .gr-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gr-mage-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: space-evenly; gap: .5em; padding: 0 .3em; text-align: left; }
+.gr-xp { display: flex; flex-direction: column; gap: .3em; font-size: 1.1em; line-height: 1; }
+.gr-xp div { height: .6em; overflow: hidden; background: var(--ink); border: 1px solid var(--line); }
+.gr-xp i { display: block; height: 100%; background: var(--brass); transform-origin: left; }
+.gr-points { display: flex; align-items: center; justify-content: space-between; gap: .6em; font-size: 1.1em; }
+.gr-points b { font-size: 1.3em; color: #ffd773; }
+.gr-attributes { display: flex; flex-direction: column; gap: .8em; }
+.gr-attributes li { display: flex; align-items: center; gap: .8em; }
+.gr-attributes li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .3em; font-size: 1.15em; line-height: 1; }
+.gr-attributes b { font-size: 1.2em; font-weight: 900; margin-right: .4em; }
+.gr-each { color: #c3c8f5; }
+.gr .gr-button.gr-plus { flex: none; padding: 0; font-size: 1.6em; line-height: 1; min-height: max(48px, 1.9em); width: max(48px, 1.9em); }
+.gr .gr-button[aria-disabled=true] { opacity: .4; cursor: default; transform: none; }
 
 .gr-actions { display: flex; justify-content: center; gap: .6em; min-height: max(48px, 3em); }
 .gr .gr-button { min-height: max(48px, 3em); min-width: 48px; padding: 0 1em .15em; background: #2a2146; box-shadow: inset 0 0 0 2px var(--brass), inset 0 .3em 0 2px #54447f; border: 3px solid var(--ink); font-size: 1em; font-weight: 800; color: var(--bone); white-space: nowrap; transition: transform .12s ease-out; }
@@ -155,10 +191,10 @@
 .gr-note { font-size: 1.1em; line-height: 1.2; padding-bottom: .3em !important; text-shadow: 0 1px 0 var(--ink), 0 0 3px var(--ink); }
 .gr-note b { margin-right: .5em; color: var(--brass); }
 .gr-slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5em; }
-.gr .gr-slot { position: relative; box-sizing: border-box; width: 100%; height: 4.4em; padding: .2em .5em .2em 1.7em; display: flex; align-items: center; gap: .45em; background: var(--page); border: 3px solid var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); text-align: left; transition: transform .12s ease-out; }
-.gr-slot .gr-rune { flex: none; width: 2.9em; height: 2.9em; }
+.gr .gr-slot { position: relative; box-sizing: border-box; width: 100%; height: 4.4em; padding: .2em .45em .2em 1.6em; display: flex; align-items: center; gap: .3em; background: var(--page); border: 3px solid var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); text-align: left; transition: transform .12s ease-out; }
+.gr-slot .gr-rune { flex: none; width: 2.5em; height: 2.5em; }
 .gr-slot .gr-name { flex: 1; min-width: 0; text-align: left; }
-.gr-slot > .gr-icon { color: var(--brass); }
+.gr-slot > .gr-icon { flex: none; color: var(--brass); }
 .gr-slot[data-do]:hover { transform: translateY(-3px); }
 .gr-slot[aria-current=true] { box-shadow: inset 0 0 0 2px var(--brass); }
 .gr-swapping .gr-slot[data-do] { box-shadow: inset 0 0 0 3px var(--ember); }
@@ -219,9 +255,15 @@
   .gr .gr-back { display: block; position: absolute; z-index: 1; right: 1.6em; top: 1.1em; }
   .gr-body { flex-direction: column; justify-content: space-evenly; }
   .gr-patch, [data-stage=practise] .gr-patch { width: min(17.5em, 100%, 31vh); }
+  [data-stage=browse] .gr-patch { width: min(17.5em, 100%, 24vh); }
   .gr-side { flex: none; width: 100%; gap: .6em; text-align: center; }
   .gr-facts { display: grid; grid-template-columns: 1fr 1fr; gap: .5em 1.2em; text-align: left; }
   .gr-note { text-align: center; }
+  .gr-right .gr-mage-body { width: 100%; }
+  .gr-side .gr-grow { flex-direction: row; align-items: center; text-align: left; }
+  .gr-side .gr-grow p:first-child { flex-direction: column; gap: .2em; }
+  .gr-side .gr-grow .gr-short { text-align: right; }
+  .gr-right .gr-head .gr-type { font-size: 1.15em; }
   .gr-note:has(span:not(:empty)) b { display: none; }
   .gr-left > .gr-text { font-size: 1.25em; }
   .gr .gr-slot { flex-direction: column; justify-content: center; gap: .15em; padding: .9em .1em .2em; height: 5.2em; }
@@ -265,6 +307,21 @@
   .gr-facts { gap: .3em; font-size: .95em; }
   .gr-facts div { grid-template-rows: auto .35em; gap: .05em .5em; }
   .gr-note { font-size: 1em; padding-bottom: .1em !important; }
+  .gr .gr-mark { flex-direction: row; gap: .4em; padding: 0 .8em; }
+  .gr-grow { min-height: 48px; padding-top: .15em; gap: .4em; font-size: .95em; }
+  .gr-side .gr-grow { flex-direction: row; align-items: center; text-align: left; }
+  .gr-side .gr-grow p:first-child { flex-direction: column; gap: .2em; }
+  .gr-side .gr-grow .gr-short { text-align: right; }
+  .gr-numbers { display: flex; flex-direction: column; gap: .25em; }
+  .gr-side .gr-facts { gap: .15em; }
+  .gr-side .gr-facts div { grid-template: 'label value' auto / 1fr auto; }
+  .gr-side .gr-facts dd:nth-child(2) { display: none; }
+  .gr-right .gr-head .gr-type { font-size: 1.05em; }
+  .gr-mage-body { gap: .2em; }
+  .gr-xp { font-size: 1em; gap: .15em; }
+  .gr-points, .gr-attributes li > div { font-size: 1em; }
+  .gr-attributes { gap: .15em; }
+  .gr-attributes li > div { gap: .15em; }
   .gr .gr-slot { height: 48px; padding-left: 1.5em; gap: .2em; }
   .gr-slot .gr-rune { width: 2.2em; height: 2.2em; }
   .gr-slot .gr-name { font-size: .92em; }

@@ -1,0 +1,191 @@
+/* The chapter map, the dialogue and the first lesson. Every class starts with st-. */
+.st-icon { width: 1em; height: 1em; flex: none; fill: currentColor; }
+
+/* ---- the map ---- */
+.rc-screen.st-map { pointer-events: auto; display: grid; grid-template: 'head side' auto 'path side' 1fr / 1fr clamp(270px, 31vw, 400px); padding: 0; background: #0c0820e0; }
+.st-map header { grid-area: head; display: flex; align-items: center; gap: 6px 14px; padding: max(14px, env(safe-area-inset-top)) 24px 12px max(16px, env(safe-area-inset-left)); }
+.st-map h1 { font-size: clamp(28px, 4vw, 44px); font-weight: 900; line-height: 1; color: #ffd773; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; }
+.st-map header p { margin-left: auto; font-size: 20px; font-weight: 600; color: #c9c0dc; white-space: nowrap; }
+.st-map .rc-choice { margin: 0 0 0 auto; }
+.st-map .rc-choice + p { margin-left: 0; }
+.st-map .rc-choice span { min-width: 84px; }
+.rc-screen .st-back { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
+.st-back svg { width: 30px; height: 30px; fill: none; stroke: var(--bone); stroke-width: 4; }
+.st-back:hover svg { stroke: #ffd773; }
+.st-back:focus-visible { box-shadow: inset 0 0 0 3px var(--bone); }
+
+.st-scroll { grid-area: path; position: relative; overflow: hidden auto; overscroll-behavior: contain; scrollbar-color: var(--brass) var(--ink); outline: none; padding-left: env(safe-area-inset-left); }
+.st-path { position: absolute; top: 0; left: env(safe-area-inset-left); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.st-scroll ol { list-style: none; margin: 0; padding: 0; }
+.st-scroll > ol { position: relative; }
+.st-ink { stroke: var(--ink); stroke-width: 34; }
+.st-groove { stroke: #2f2552; stroke-width: 20; }
+.st-link { stroke: #2f2552; stroke-width: 7; stroke-dasharray: 1 15; }
+.st-lit { stroke: var(--brass); stroke-width: 18; }
+.st-link.st-lit { stroke-width: 7; }
+.st-glow { stroke: #ffb52e2e; stroke-width: 40; }
+.st-core { stroke: #fff3cf; stroke-width: 5; }
+
+.st-title { position: absolute; left: 28px; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: start; }
+.st-title b { grid-row: 1 / 3; min-width: 40px; font-size: 76px; font-weight: 900; line-height: .8; text-align: center; color: var(--brass); margin-top: -12px; }
+.st-title b:empty { display: none; }
+.st-title h2 { font-size: 30px; font-weight: 800; line-height: 1.05; text-wrap: balance; }
+.st-title p { margin-top: 8px; font-size: 20px; font-weight: 500; line-height: 1.25; color: #c9c0dc; text-wrap: pretty; }
+.st-unknown .st-title b { color: #54447f; }
+
+/* The point is the step's centre. */
+.rc-screen .st-step { position: absolute; width: 60px; height: 60px; translate: -50% -50%; display: grid; place-items: center; border-radius: 50%; background: var(--ink); transition: scale .12s ease-out; }
+.st-step .rc-bust { width: 100%; height: 100%; }
+.rc-screen .st-big { width: 96px; height: 96px; }
+.st-step i { width: 46px; height: 46px; display: grid; place-items: center; rotate: 45deg; background: #6d5bb0; border: 4px solid var(--ink); }
+.st-step i .st-icon { width: 30px; height: 30px; rotate: -45deg; }
+.st-trial { background: none !important; }
+.st-step em { position: absolute; right: -4px; bottom: -4px; min-width: 28px; height: 28px; box-sizing: border-box; display: grid; place-items: center; border: 3px solid var(--ink); border-radius: 14px; background: #54447f; font-size: 18px; font-style: normal; font-weight: 900; line-height: 1; }
+.st-step em .st-icon { width: 14px; height: 14px; }
+.st-won em { background: var(--brass); color: var(--ink); }
+.st-hard em { background: #e8431f; color: #fff3dc; }
+.st-locked .rc-bust, .st-locked i { filter: brightness(.45); }
+.st-unknown .st-step:not(.st-big) { width: 34px; height: 34px; }
+.st-unknown .st-locked .rc-bust { filter: none; }
+.st-unknown .st-step:not(.st-big) em { position: static; }
+.st-step.st-next { box-shadow: 0 0 0 5px var(--brass); }
+.st-step.st-next::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; box-shadow: 0 0 0 4px #ffd773; animation: st-ring 2.4s ease-out infinite; }
+.st-step.st-next em { right: 50%; bottom: -20px; translate: 50% 0; height: 30px; padding: 0 12px 4px; background: var(--brass); color: var(--ink); font-size: 20px; }
+@keyframes st-ring { from { opacity: .9; transform: none; } 60%, to { opacity: 0; transform: scale(1.5); } }
+button.st-step:hover { scale: 1.08; }
+.st-step[aria-current] { box-shadow: 0 0 0 4px var(--ink), 0 0 0 8px var(--bone); }
+.st-trial[aria-current] { box-shadow: none; }
+.st-trial[aria-current] i { box-shadow: 0 0 0 4px var(--bone); }
+.st-step:focus-visible { scale: 1.12; }
+
+/* What is chosen. */
+.st-side { grid-area: side; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 24px max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) 24px; border-left: 4px solid var(--ink); background: linear-gradient(90deg, #171030 0 5px, #2a2146 5px); overflow: auto; }
+.st-face { display: flex; justify-content: center; }
+.st-face .rc-bust { width: 190px; height: 190px; }
+.st-face .rc-bust + .rc-bust { margin-left: -60px; }
+.st-about h2 { font-size: 38px; font-weight: 900; line-height: 1; text-wrap: balance; }
+.st-about p { margin-top: 10px; font-size: 22px; line-height: 1.2; text-wrap: pretty; }
+.st-about .st-line { color: #ffe0a0; font-weight: 600; }
+.st-rule { display: flex; gap: 10px; }
+.st-rule[hidden] { display: none; }
+.st-rule .st-icon { width: 26px; height: 26px; color: #ffd773; }
+.rc-screen .st-fight { min-height: 64px; font-size: 30px; font-weight: 900; }
+
+/* ---- dialogue ---- */
+/* Everything stays in the lowest third: the speaker's face is above it. */
+:is(.st-map, .st-talk) { outline: none; }
+.st-talk { position: absolute; inset: 0; pointer-events: auto; cursor: pointer; font: 600 28px/1.15 var(--display); color: var(--bone); background: linear-gradient(#0c082000 60%, #0c0820b3); }
+.st-talk button { position: absolute; box-sizing: border-box; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; outline: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.st-talk .st-skip { top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); min-width: 64px; min-height: 48px; padding: 0 12px; font-size: 21px; text-align: center; opacity: .8; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+.st-skip:hover, .st-skip:focus-visible { opacity: 1; color: #ffd773; }
+.st-skip:focus-visible { box-shadow: inset 0 0 0 3px var(--bone); }
+.st-box { --edge: var(--brass); --fill: linear-gradient(#54447f 0 5px, #171030 5px); }
+.st-talk .st-box { left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); translate: -50% 0; isolation: isolate; width: min(940px, 100% - 48px); height: 134px; padding: 34px 76px 18px 44px; }
+.st-box::before, .st-box::after { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--edge); clip-path: polygon(0 0, 100% 0, calc(100% - 34px) 100%, 0 100%); }
+.st-box::after { inset: 4px 7px 4px 4px; background: var(--fill); }
+.st-name { position: absolute; left: 28px; top: -18px; padding: 2px 18px 7px; background: var(--edge); color: var(--ink); font-size: 26px; font-weight: 900; line-height: 1; }
+.st-name:empty { display: none; }
+.st-words { display: block; text-wrap: pretty; }
+.st-rest { opacity: 0; }
+.st-more { position: absolute; right: 50px; bottom: 16px; width: 22px; height: 22px; fill: #ffd773; opacity: 0; }
+.st-done .st-more { opacity: 1; animation: st-bob .9s ease-in-out infinite alternate; }
+@keyframes st-bob { to { transform: translateY(5px); } }
+.st-box:focus-visible .st-more { stroke: var(--bone); stroke-width: 2; }
+/* The player answers from their own side, in the red of their coat and their health. */
+.st-you { --edge: #ff7a3a; --fill: linear-gradient(#a33a26 0 5px, #4d1a1c 5px); }
+.st-you::before { clip-path: polygon(34px 0, 100% 0, 100% 100%, 0 100%); }
+.st-you::after { inset: 4px 4px 4px 7px; clip-path: polygon(34px 0, 100% 0, 100% 100%, 0 100%); }
+.st-talk .st-you { padding-left: 60px; }
+.st-you .st-name { left: auto; right: 28px; }
+/* A ghost has no slab to stand on. */
+.st-talk .st-echo { --edge: #bcd8ff; color: #d8e8ff; font-weight: 400; letter-spacing: .06em; text-shadow: 0 0 14px #6fa8ff; }
+.st-echo::before { background: linear-gradient(90deg, #17305ce0, #17305c00); clip-path: none; }
+.st-echo::after { content: none; }
+.st-echo .st-name { background: none; color: #bcd8ff; font-weight: 600; }
+.st-talk .st-teller { padding-inline: 60px; text-align: center; font-weight: 500; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
+.st-teller::before, .st-teller::after { content: none; }
+/* Torn, and it writes in ink. */
+.st-talk .st-page { --edge: #0c0820; --fill: #e2d2a8; color: #2a0f1a; font-weight: 700; }
+.st-page::before, .st-page::after { clip-path: polygon(0 6%, 7% 0, 16% 5%, 29% 1%, 41% 6%, 55% 0, 68% 5%, 82% 1%, 93% 6%, 100% 2%, 98% 30%, 100% 58%, 98% 100%, 88% 95%, 74% 100%, 61% 95%, 47% 99%, 33% 94%, 19% 100%, 8% 95%, 1% 99%, 2% 64%, 0 38%); }
+.st-page .st-name { background: #2a0f1a; color: #ff6a86; }
+.st-page .st-more { fill: #a3123a; }
+
+/* ---- the first lesson ---- */
+.st-lesson { position: absolute; inset: 0; pointer-events: none; }
+.st-guide { position: absolute; left: 50%; top: 44%; width: clamp(200px, 42vmin, 340px); aspect-ratio: 1; translate: -50% -50%; fill: none; stroke-linecap: round; stroke-linejoin: round; overflow: visible; opacity: .62; }
+.st-guide:empty { display: none; }
+.st-shape { stroke: #f2e6cf59; stroke-width: 62; }
+.st-trace { stroke: #ffb35c; stroke-width: 34; stroke-dasharray: 100 200; animation: st-trace 2.6s cubic-bezier(.5, 0, .3, 1) infinite; }
+.st-guide circle { fill: #fff3cf; }
+@keyframes st-trace { from { stroke-dashoffset: 100; opacity: 1; } 55%, 78% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
+.st-prompt { position: absolute; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 118px); translate: -50% 0; box-sizing: border-box; width: max-content; max-width: calc(100% - 24px); padding: 8px 26px 12px; display: grid; justify-items: center; gap: 3px; background: #0c0820e0; border-bottom: 3px solid var(--brass); text-align: center; line-height: 1.05; }
+.st-prompt strong { display: flex; align-items: center; gap: 8px; font-size: 32px; font-weight: 900; color: #ffd773; }
+.st-prompt > span { display: flex; gap: 18px; font-size: 22px; font-weight: 600; }
+.st-prompt > span i { display: flex; align-items: center; gap: 6px; font-style: normal; white-space: nowrap; }
+.st-key { display: inline-grid; place-items: center; min-width: 34px; height: 34px; box-sizing: border-box; padding: 0 10px 4px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 4px 0 #8d889b; font: 900 24px/1 var(--display); }
+i.st-key { padding: 0; border-radius: 50%; background: #2a2146; color: var(--bone); border-color: var(--brass); box-shadow: none; }
+.st-new .st-prompt { animation: st-in .3s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes st-in { from { opacity: 0; transform: translateY(14px); } }
+.st-guarding .hold-guard { animation: st-glowing 1s ease-in-out infinite alternate; }
+@keyframes st-glowing { to { box-shadow: inset 0 0 0 3px #e8b04a, inset 0 9px 0 #54447f, 0 0 0 9px #ffd77399; } }
+
+/* Upright: what is chosen lies below the path, and the prompts beside the shield button. */
+@media (max-aspect-ratio: 1/1) {
+  .rc-screen.st-map { padding: 0; grid-template: 'head' auto 'path' 1fr 'side' auto / 100%; }
+  .st-map header { flex-wrap: wrap; padding: max(10px, env(safe-area-inset-top)) 16px 8px 6px; gap: 2px 4px; }
+  .st-map header p { font-size: 18px; margin-left: 52px; width: 100%; }
+  .st-map .rc-choice { margin-left: 52px; }
+  .st-title { left: 16px; column-gap: 10px; }
+  .st-title b { min-width: 0; font-size: 60px; }
+  .st-title h2 { font-size: 26px; }
+  .st-title p { margin-top: 4px; font-size: 18px; line-height: 1.15; }
+  .st-side { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; padding: 12px 16px max(14px, env(safe-area-inset-bottom)); border-left: 0; border-top: 4px solid var(--ink); background: linear-gradient(#54447f 0 5px, #2a2146 5px); }
+  .st-face { flex-direction: column; justify-content: start; }
+  .st-face .rc-bust { width: 76px; height: 76px; }
+  .st-face .rc-bust + .rc-bust { margin: -26px 0 0; }
+  .st-about h2 { font-size: 26px; }
+  .st-about p { margin-top: 4px; font-size: 18px; line-height: 1.15; }
+  .st-rule .st-icon { width: 20px; height: 20px; }
+  .rc-screen .st-fight { grid-column: 1 / -1; min-height: 56px; }
+  .st-talk { font-size: 24px; }
+  .st-talk .st-box { width: calc(100% - 24px); height: 176px; padding: 30px 34px 14px 22px; }
+  .st-talk .st-you { padding-left: 34px; }
+  .st-talk .st-teller { padding-inline: 14px; }
+  .st-name { font-size: 23px; }
+  .st-more { right: 42px; bottom: 10px; }
+  .st-prompt { left: 112px; right: 8px; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-width: none; min-height: 84px; padding: 6px 10px 9px; align-content: center; }
+  .lefty .st-prompt { left: 8px; right: 112px; }
+  .st-prompt strong { flex-wrap: wrap; justify-content: center; gap: 2px 6px; font-size: 22px; }
+  .st-prompt > span { flex-wrap: wrap; justify-content: center; gap: 2px 12px; font-size: 18px; }
+  .st-key { height: 28px; min-width: 28px; font-size: 20px; }
+}
+@media (max-height: 500px) {
+  .rc-screen.st-map { padding: 0; grid-template-columns: 1fr 300px; }
+  .st-map header { padding-block: max(4px, env(safe-area-inset-top)) 4px; }
+  .st-map h1 { font-size: 26px; white-space: nowrap; }
+  .st-map .rc-choice span { min-width: 70px; min-height: 44px; }
+  .st-map header p { font-size: 18px; }
+  .st-title b { font-size: 60px; }
+  .st-title h2 { font-size: 26px; }
+  .st-title p { font-size: 18px; }
+  .st-side { gap: 8px; padding-block: 10px max(12px, env(safe-area-inset-bottom)); }
+  .st-face .rc-bust { width: 92px; height: 92px; }
+  .st-about h2 { font-size: 27px; }
+  .st-about p { margin-top: 5px; font-size: 18px; line-height: 1.12; }
+  .st-rule .st-icon { width: 20px; height: 20px; }
+  .rc-screen .st-fight { flex: none; min-height: 50px; font-size: 25px; }
+  .st-talk { font-size: 22px; }
+  .st-talk .st-box { width: min(760px, 100% - 48px); bottom: max(8px, env(safe-area-inset-bottom)); height: 92px; padding: 24px 62px 8px 30px; }
+  .st-talk .st-you { padding-left: 46px; }
+  .st-name { top: -14px; left: 20px; font-size: 21px; padding-bottom: 5px; }
+  .st-more { right: 36px; bottom: 10px; width: 18px; }
+  .st-prompt { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 84px); padding: 4px 20px 7px; gap: 1px; }
+  .st-prompt strong { font-size: 24px; }
+  .st-prompt > span { font-size: 18px; }
+  .st-key { height: 28px; min-width: 28px; font-size: 20px; }
+}
+@media (min-width: 1700px) and (min-height: 900px) { .st-talk .st-box, .st-prompt { zoom: 1.3; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-step.st-next::before, .st-done .st-more, .st-new .st-prompt, .st-guarding .hold-guard, .st-trace { animation: none; }
+}

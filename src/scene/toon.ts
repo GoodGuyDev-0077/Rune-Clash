@@ -50,11 +50,14 @@ export function magicLight(normal: Vec3): Vec3 {
   return spellLight.color.mul(banded(normal.dot(gap.div(far.sqrt())))).mul(far.pow(-0.8)).mul(reach.mul(reach))
 }
 
+/** What can come over a mage: the light of a ghost, 0-1, and the white of a blow, 0-1. Plain numbers, so nothing is ever compiled again. */
+export type Aura = { ghost: THREE.UniformNode<'float', number>; echo: THREE.UniformNode<'color', THREE.Color>; flash: THREE.UniformNode<'float', number> }
+
 /**
  * Cel-shaded material coloured by vertex colours. The stage draws an ink outline around everything that uses it.
  * flat gives faceted stone, without backlight; leave it off for cloth and skin. rim is the backlight colour.
  */
-export function toonMaterial({ flat = false, rim = 0x8fa6ff, rimStrength = flat ? 0 : 0.6 }: { flat?: boolean; rim?: number; rimStrength?: number } = {}): THREE.MeshToonNodeMaterial {
+export function toonMaterial({ flat = false, rim = 0x8fa6ff, rimStrength = flat ? 0 : 0.6, aura }: { flat?: boolean; rim?: number; rimStrength?: number; aura?: Aura } = {}): THREE.MeshToonNodeMaterial {
   const material = new THREE.MeshToonNodeMaterial({ vertexColors: true })
   Object.assign(material, { flatShading: flat }) // honoured by node materials, missing from the type definitions
   material.lights = false
@@ -62,6 +65,16 @@ export function toonMaterial({ flat = false, rim = 0x8fa6ff, rimStrength = flat 
   const edge = normalView.dot(positionViewDirection).oneMinus()
   const moonSide = smoothstep(0, 0.15, normalWorld.dot(constant(MOON)))
   if (rimStrength > 0) material.emissiveNode = color(rim).mul(smoothstep(0.74, 0.78, edge)).mul(moonSide).mul(rimStrength)
+  if (aura) {
+    // A ghost keeps its lights and darks, all in one colour, and shines at the edges from every side.
+    const lit = material.setupOutgoingLight as () => Vec3
+    Object.assign(material, { setupOutgoingLight: () => {
+      const own = lit().toVar()
+      const light = luminance(own).toVar()
+      const ghostly = aura.echo.mul(light.mul(1.15).add(0.05).add(smoothstep(0.58, 0.64, edge).mul(0.8))).add(light.mul(light).mul(0.6))
+      return mix(mix(own, ghostly, aura.ghost.mul(0.85)), vec3(1), aura.flash)
+    } })
+  }
   return material
 }
 

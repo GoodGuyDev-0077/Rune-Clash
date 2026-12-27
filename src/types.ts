@@ -1,7 +1,7 @@
 import type { Friend } from './friend.ts'
 import type { Color, Group, Object3D, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu'
 import type { Fight, FightEvent } from './rules/fight.ts'
-import type { Rival } from './rules/ladder.ts'
+import type { Battle } from './rules/ladder.ts'
 import type { Tier } from './rules/rune.ts'
 import type { Spell } from './rules/spells.ts'
 
@@ -12,8 +12,10 @@ export const RIVAL_X = 4
 /**
  * title: slow beauty shot. fight: behind the player's shoulder, the whole duel is played in it, so what flies at the player
  * flies at the camera. victory, defeat: how it ended. book: calm, dark and out of the way, behind the grimoire.
+ * talk: close to the rival, who is speaking, with room for a few lines of text at the bottom.
+ * last: closing in on the mage who falls, during the slow motion of the last blow. lastPlayer is the same for the player.
  */
-export type Shot = 'title' | 'fight' | 'victory' | 'defeat' | 'book'
+export type Shot = 'title' | 'fight' | 'victory' | 'defeat' | 'book' | 'talk' | 'last' | 'lastPlayer'
 
 /** auto starts from what the device looks like and then follows the measured frame rate. */
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
@@ -26,6 +28,8 @@ export interface Stage {
   shot(name: Shot): void
   /** Add trauma, 0-1. Does nothing when the player prefers reduced motion. */
   shake(trauma: number): void
+  /** A blow lands: the camera is thrown and the picture punches in for a moment. force 0-1. Calm when reduced motion is preferred. */
+  kick(force: number): void
   /**
    * Light the scene from a spell. Call it every frame while the spell shines: the strongest call of the frame wins,
    * and the light fades by itself once the calls stop. The runes in the floor glow along. Intensity is 0-30.
@@ -50,8 +54,10 @@ export interface Mage {
   chest: Object3D
   /** hit plays once and returns to idle by itself. The other poses hold until changed. */
   pose(name: Pose): void
-  /** Become another mage: a file of public/models. */
-  wear(id: string): Promise<void>
+  /** Become another mage: a file of public/models. echo: a ghostly version in this colour. */
+  wear(id: string, echo?: number | null): Promise<void>
+  /** A spell lands on them: a white flash, and thrown back further the harder it was. force 0-1. */
+  struck(force: number): void
   update(): void
 }
 
@@ -122,8 +128,8 @@ export interface Vfx {
 export type ScreenPoint = { x: number; y: number }
 
 export interface Hud {
-  /** Start showing a duel. names are the player's and the rival's. */
-  open(names: [string, string]): void
+  /** Start showing a duel. names are the player's and the rival's. veiled: the mark over the rival's head only says that something is coming, not what. */
+  open(names: [string, string], veiled?: boolean): void
   close(): void
   /**
    * Called every frame. Everything on screen follows from the fight itself: health, mana, guard, focus, both books and which
@@ -167,25 +173,60 @@ export type Settings = {
   lefty: boolean
 }
 
-/** What the player has achieved. Kept in the browser. */
+/** What the player has achieved. Kept in the browser, or by the portal. */
 export type Progress = {
   /** Ids of the spells learned, in the order they were learned. */
   known: string[]
   /** One to six of them, brought to the next duel. */
   equipped: string[]
-  /** How many rivals of the ladder have been beaten. */
-  beaten: number
+  /** How many battles of the story have been won. They are fought in order, so this is also the index of the next one. */
+  won: number
+  /** Ids of the battles also won on Hard. */
+  hard: string[]
+  /** All experience ever earned. The level follows from it. */
+  xp: number
+  /** Points spent, 0 to 10 each: one for every level after the first. */
+  points: { health: number; mana: number; guard: number }
+  /** Spell id to its level, 2 to 5. Missing: 1. */
+  spells: Record<string, number>
+  ink: number
+  /** Rank in ranked duels, as a number. */
+  rating: number
+  /** Local days, as 2026-12-31: of the last doubled first win, and of the last daily gift. Empty: never. */
+  winDay: string
+  giftDay: string
+  /** The mage name others see online: made up once, never typed. */
+  name: string
 }
 
 export type Next = 'again' | 'ladder'
 export type Facts = { seconds: number; parries: number; perfects: number }
+export type Mode = 'story' | 'ranked' | 'friend'
+
+/** Everything the result screen tells. */
+export type Report = {
+  outcome: 'win' | 'lose' | 'draw'
+  /** The opponent, as in "You beat ...". */
+  name: string
+  facts: Facts
+  mode: Mode
+  earned: { xp: number; ink: number; firstWin: boolean }
+  /** All experience before and after, for the bar and the level up. */
+  xp: { before: number; after: number }
+  rating: { before: number; after: number } | null
+  /** An ad for double ink: resolves with true once it was watched to the end. A number: seconds until the next offer. null: no offers here. */
+  double: (() => Promise<boolean>) | number | null
+}
+
+/** What was chosen on the title screen or on the chapter map. */
+export type Choice = { battle: Battle; hard: boolean } | 'map' | 'ranked' | 'friend'
 
 export interface Screens {
   settings: Settings
   /** True while a dialog is open over a duel. The fight stands still. */
   readonly paused: boolean
-  /** Title, ladder, grimoire and settings. Resolves with the rival to fight. */
-  menu(progress: Progress): Promise<Rival | 'friend'>
+  /** Title, grimoire and settings. gift: the daily gift waits, and resolves with the ink it gave, 0 if the ad failed. */
+  menu(progress: Progress, gift: (() => Promise<number>) | null): Promise<Choice>
   /**
    * Shows the invitation until the friend is there, and a loading screen with tips while the relay doesn't answer.
    * Resolves with 'back', the code of another duel to join, or '' when they are there.
@@ -193,16 +234,59 @@ export interface Screens {
   lobby(friend: Friend, code: string, invited: boolean, pages: string[]): Promise<string>
   /** Both show their pages and get ready. Resolves with 'back', or '' when the duel begins or the line is over. */
   meet(friend: Friend, progress: Progress): Promise<string>
+  /** Looking for a ranked opponent. found aborts when the search is over. Resolves with 'back' when the player gives up, or ''. */
+  search(progress: Progress, seconds: number, found: AbortSignal): Promise<string>
+  /** Both ranked opponents, side by side, for a few seconds. bot: it is the computer, and says so. mage: the look they wear. */
+  matched(me: Opponent, them: Opponent & { bot: boolean; mage: string }): Promise<void>
   notice(text: string): Promise<void>
-  /** The rival introduces themselves. Resolves when the player is ready. */
-  versus(rival: Rival): Promise<void>
-  result(outcome: 'win' | 'lose' | 'draw', name: string, facts: Facts, withFriend: boolean): Promise<Next>
-  /** shared: the friend plays on, so dialogs don't pause the duel. */
-  inDuel(on: boolean, onLeave: () => void, shared?: boolean): void
+  /** The opponents of a story battle introduce themselves, with the special rule if there is one. Resolves with 'back', or '' when the player is ready. */
+  versus(battle: Battle, hard: boolean): Promise<string>
+  /** The player fell in a story battle and can get back up, once. price: ink it costs, null when they can't pay. ad: can be had for an ad. */
+  fallen(name: string, price: number | null, ad: boolean): Promise<'ink' | 'ad' | 'no'>
+  result(report: Report): Promise<Next>
+  /** shared: the friend plays on, so dialogs don't pause the duel. ranked: leaving counts as a loss, and the dialog says so. */
+  inDuel(on: boolean, onLeave: () => void, shared?: boolean, ranked?: boolean): void
+}
+export type Opponent = { name: string; level: number; rating: number }
+
+/** src/ui/story.ts: the chapter map, the dialogue and the first lesson. */
+export interface StoryScreens {
+  /** All chapters and battles. Resolves with null for back. Battles already won can be fought again, on Hard once the story is over. */
+  map(progress: Progress): Promise<{ battle: Battle; hard: boolean } | null>
+  /** Line by line. speaking is called with each speaker before their line shows. Resolves at the end or when skipped. */
+  talk(lines: Line[], speaking: (who: string) => void): Promise<void>
+  /** Prompts over the first duel. It never decides anything: it watches the fight and says what to try next. */
+  lesson(): { see(fight: Fight, events: FightEvent[]): void; end(): void }
+}
+/** who: 'you', the id of a mage, 'echo', or '' for the narrator. */
+export type Line = { who: string; text: string }
+
+/** Where the game is published. On its own site only the storage does something. */
+export interface Portal {
+  /** Before anything else is loaded. Never fails and never takes long. */
+  open(): Promise<void>
+  /** Where progress and settings are kept. Can throw, like localStorage. */
+  store: Pick<Storage, 'getItem' | 'setItem'>
+  /** The player's name there. null: they have none, or are a guest. */
+  readonly name: string | null
+  /** The code of the duel they were invited to, from the portal's own link. */
+  readonly invited: string | null
+  /** The portal's own link to a duel. null: use the address of the page. */
+  invite(code: string): string | null
+  /** Rewarded ads can be offered. */
+  readonly ads: boolean
+  /** Plays a rewarded ad, with the game silent and still. True only when it was watched to the end. */
+  reward(): Promise<boolean>
+  /** A duel begins or resumes, or it ends or pauses. */
+  playing(on: boolean): void
+  /** The portal wants silence: during an ad, or because of its own setting. */
+  readonly muted: boolean
+  /** Called when muted changes. */
+  changed(): void
 }
 
 export interface GrimoireBook {
-  /** Read the book, practise runes and choose the pages for the next duel. Saves by itself. */
+  /** Read the book, practise runes, choose the pages for the next duel, spend points and ink. Saves by itself. */
   browse(progress: Progress): Promise<void>
   /** After a win: take one of these torn pages. It is learned by drawing its rune, then bound into the book. */
   learn(progress: Progress, offered: Spell[]): Promise<void>

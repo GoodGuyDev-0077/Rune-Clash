@@ -5,6 +5,9 @@ import { RATE, spellOf } from '../rules/spells.ts'
 import type { Bolt, Charge, Guard, Hud, Mage, ScreenPoint, Sound, Stage, Vfx, Ward } from '../types.ts'
 import { clock, damp, hitStop, tween } from './clock.ts'
 
+/** Sounds as heavy as anything can, however little was needed. */
+const LAST_BLOW = 40
+
 export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage; vfx: Vfx; hud: Hud; sound: Sound; mages: [Mage, Mage] }) {
   const charges = mages.map(vfx.charge) as [Charge, Charge]
   const guards = mages.map(vfx.guard) as [Guard, Guard]
@@ -31,6 +34,13 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
     busy[side] = seconds
   }
 
+  /** The camera, and the mage it lands on. Online nothing can freeze, so these carry the blow there. */
+  function blow(side: Side, force: number, shake: number): void {
+    mages[side].struck(force)
+    stage.kick(force)
+    stage.shake(shake)
+  }
+
   function burst(id: number): void {
     bolts.get(id)?.burst()
     bolts.delete(id)
@@ -46,7 +56,8 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
     if (event.type === 'clash') {
       for (const id of event.shots) if (id !== event.winner) burst(id)
       sound.clash()
-      stage.shake(0.25)
+      stage.shake(0.35)
+      stage.kick(0.25)
       hud.play(event, { x: innerWidth / 2, y: innerHeight * 0.4 })
       return
     }
@@ -69,7 +80,6 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
         break
       case 'drop':
         charges[side].fail()
-        busy[side] = 0
         break
       case 'launch': {
         const { shot, last } = event, spell = spellOf(shot.spell)
@@ -93,22 +103,25 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
       case 'guard':
         guards[side][event.up ? 'raise' : 'lower']()
         sound.guard(event.up)
-        if (event.up) pose(side, 'ward', Infinity)
-        else busy[side] = 0
+        pose(side, event.up ? 'ward' : 'idle', event.up ? Infinity : 0)
         break
       case 'parry':
         guards[side].parry()
         turn(event.shot.id)
         sound.parry(event.shot.rally)
-        stage.shake(0.3)
+        stage.shake(0.4)
+        stage.kick(0.35)
         hitStop(0.08)
         break
       case 'guarded':
         landed(event.shot.id)
-        guards[side].struck(fight.fighters[side].guard / FULL)
-        if (event.broken) guards[side].shatter()
+        guards[side].struck(fight.fighters[side].guard / fight.fighters[side].fullGuard)
         sound.blocked(event.broken)
-        stage.shake(event.broken ? 0.6 : 0.2)
+        if (event.broken) {
+          guards[side].shatter()
+          blow(side, 0.6, 0.75)
+          hitStop(0.1)
+        } else stage.shake(0.3)
         break
       case 'absorb':
         wards[side]?.struck()
@@ -123,13 +136,15 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
         break
       }
       case 'damage':
-        sound.hurt(event.amount)
-        if (event.source === 'burn' || event.source === 'crumble') {
-          if (event.source === 'crumble') vfx.cue('crumble', mage)
+        sound.hurt(event.health > 0 ? event.amount : LAST_BLOW)
+        if (event.source === 'crumble') vfx.cue('crumble', mage)
+        if (event.health === 0) {
+          blow(side, 1, 1)
+          hitStop(0.18)
         } else if (event.source === 'spell') {
-          stage.shake(Math.min(0.8, 0.12 + event.amount / 40))
-          hitStop(Math.min(0.12, event.amount * 0.005))
-          if (event.health > 0 && fight.fighters[side].raised === null) pose(side, 'hit', 0.35)
+          blow(side, Math.min(1, 0.2 + event.amount / 35), Math.min(1, 0.35 + event.amount / 40))
+          hitStop(Math.min(0.15, 0.03 + event.amount * 0.0045))
+          if (fight.fighters[side].raised === null) pose(side, 'hit', 0.35)
         }
         break
       case 'heal':
@@ -168,14 +183,14 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
       hud.update(fight, heads, lead)
     },
 
-    /** The last blow, in slow motion. */
+    /** The last blow, in slow motion, closing in on whoever falls. */
     async finish(fight: Fight): Promise<void> {
+      stage.shot(fight.outcome === 1 ? 'lastPlayer' : 'last')
       fight.fighters.forEach((f, side) => { if (f.health === 0) mages[side].pose('defeat') })
       busy.fill(0)
       sound.charge(0)
-      clock.scale = 0.25
-      await tween(1.1, () => {}, true)
-      clock.scale = 1
+      // Slow while the camera gets there, then faster and faster, so that the fall is seen to its end.
+      await tween(1.6, (t) => { clock.scale = 0.2 + 0.8 * Math.max(0, t * 2 - 1) }, true)
       this.clear()
     },
 

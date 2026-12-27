@@ -16,8 +16,34 @@ export type Input = {
 export const IDLE: Input = { guard: false, drawing: false, cast: null }
 
 export type Casting = { spell: string; tier: Tier; surged: boolean; from: number; until: number; left: number }
+/** What levels and upgrades add. Nothing at all is a mage of level 1. */
+export type Power = {
+  /** Points spent, 0 to 10 each. */
+  health: number
+  mana: number
+  guard: number
+  /** Spell id to its level, 2 to 5. A spell that is missing is at level 1. */
+  spells: Record<string, number>
+}
+export const NO_POWER: Power = { health: 0, mana: 0, guard: 0, spells: {} }
+export const MAX_POINTS = 10
+export const MAX_SPELL_LEVEL = 5
+
+/** The one rule a special duel changes, for both mages. */
+export type Twist = 'thin' | 'storm' | 'crumbling' | 'glass' | 'veiled' | 'gauntlet'
+/** What a duel starts from, besides the books. start: the health that side 0 brings from the duel before. */
+export type Terms = { powers?: readonly [Power, Power]; twist?: Twist | null; start?: number }
+
 export type Fighter = {
   health: number
+  /** The most health this mage can have, and the most guard, in sixtieths. Mana and focus always end at FULL. */
+  fullHealth: number
+  fullGuard: number
+  /** Mana gained per tick, and in how many of every ten ticks one more. */
+  manaRate: number
+  manaExtra: number
+  /** Spell levels, by page. */
+  levels: number[]
   /** In sixtieths of a point, so that a rate per second is a whole number per tick. guard and focus too. */
   mana: number
   guard: number
@@ -43,7 +69,11 @@ export type Fighter = {
 /** side is who sent it. It covers the distance between the ticks from and lands. */
 export type Shot = { id: number; side: Side; spell: string; tier: Tier; power: number; from: number; lands: number; rally: number }
 export type Outcome = Side | 'draw' | null
-export type Fight = { tick: number; fighters: [Fighter, Fighter]; shots: Shot[]; nextId: number; outcome: Outcome }
+export type Fight = {
+  tick: number; fighters: [Fighter, Fighter]; shots: Shot[]; nextId: number; outcome: Outcome
+  /** The tick from which the ruin crumbles. */
+  crumble: number
+}
 
 /** side is always the mage it happens to, except for windup, launch and ward, where it is the caster. */
 export type FightEvent =
@@ -68,6 +98,7 @@ export type FightEvent =
   | { type: 'focus'; side: Side }
   | { type: 'outcome'; outcome: Side | 'draw' }
 
+/** At level 1. Use fullHealth for the mage at hand. */
 export const MAX_HEALTH = 100
 export const PAGES = 6
 /** Full mana, guard and focus, in sixtieths. */
@@ -76,6 +107,15 @@ export const FULL = 100 * RATE
 export const PARRY = 13
 /** Sixtieths of a point per tick. */
 export const MANA_RATE = 11
+const THIN_MANA = 7
+const STORM_MANA = 18
+const HEALTH_POINT = 2
+/** Percent of a full guard. */
+const GUARD_POINT = 3
+/** Percent more power at each spell level: at the last one even the smallest spell gains a point. */
+const LEVEL_POWER = [0, 3, 6, 9, 13]
+/** Percent less rest for each spell level above the first. */
+const LEVEL_REST = 2
 const HEAL = 8
 const GUARD_COST = 14
 const GUARD_RATE = 22
@@ -87,20 +127,37 @@ const BURN_GAP = 45
 const VOLLEY_GAP = 15
 /** From here the ruin crumbles, so every duel ends. */
 export const CRUMBLE = 100 * RATE
+const EARLY_CRUMBLE = 25 * RATE
 
 const SIDES = [0, 1] as const
 const percent = (n: number, by: number) => Math.floor((n * by) / 100)
 
-export function newFight(books: [string[], string[]]): Fight {
-  const fighter = (book: string[]): Fighter => {
+export function newFight(books: [string[], string[]], { powers = [NO_POWER, NO_POWER], twist = null, start }: Terms = {}): Fight {
+  const fighter = (book: string[], power: Power): Fighter => {
     if (book.length === 0 || book.length > PAGES || new Set(book).size !== book.length) throw new Error('A grimoire holds one to six different spells')
     book.forEach(spellOf)
+    const fullHealth = percent(MAX_HEALTH + HEALTH_POINT * power.health, twist === 'glass' ? 50 : 100)
+    const fullGuard = percent(FULL, 100 + GUARD_POINT * power.guard)
     return {
-      health: MAX_HEALTH, mana: FULL / 2, guard: FULL, focus: 0, book: [...book], ready: book.map(() => 0), drawing: false, casting: null, queued: null,
+      health: fullHealth, fullHealth, fullGuard, manaRate: twist === 'thin' ? THIN_MANA : twist === 'storm' ? STORM_MANA : MANA_RATE, manaExtra: power.mana,
+      levels: book.map((id) => power.spells[id] ?? 1),
+      mana: FULL / 2, guard: fullGuard, focus: 0, book: [...book], ready: book.map(() => 0), drawing: false, casting: null, queued: null,
       raised: null, parried: false, guardReady: 0, staggered: 0, ward: null, burn: { left: 0, next: 0 }, jinxed: 0,
     }
   }
-  return { tick: 0, fighters: [fighter(books[0]), fighter(books[1])], shots: [], nextId: 1, outcome: null }
+  const fighters: [Fighter, Fighter] = [fighter(books[0], powers[0]), fighter(books[1], powers[1])]
+  if (start !== undefined) fighters[0].health = Math.min(fighters[0].fullHealth, Math.max(1, start))
+  return { tick: 0, fighters, shots: [], nextId: 1, outcome: null, crumble: twist === 'crumbling' ? EARLY_CRUMBLE : CRUMBLE }
+}
+
+/** Puts a fallen mage back on their feet with half their health, and clears the air. */
+export function revive(fight: Fight, side: Side): void {
+  const f = fight.fighters[side]
+  Object.assign(f, { health: Math.ceil(f.fullHealth / 2), guard: f.fullGuard, staggered: 0, jinxed: 0, burn: { left: 0, next: 0 } })
+  fight.shots = []
+  for (const each of fight.fighters) each.casting = each.queued = null
+  fight.crumble = Math.max(fight.crumble, fight.tick + EARLY_CRUMBLE)
+  fight.outcome = null
 }
 
 /** Advances the fight by one tick, in place, and reports what happened. */
@@ -156,7 +213,7 @@ function begin(fight: Fight, side: Side, page: number, tier: Tier, events: Fight
   if (surged) f.focus = 0
   const ticks = surged ? Math.floor(spell.windup / 2) : spell.windup
   f.mana -= spell.mana * RATE
-  f.ready[page] = now + ticks + spell.rest
+  f.ready[page] = now + ticks + percent(spell.rest, 100 - LEVEL_REST * (f.levels[page] - 1))
   f.casting = { spell: spell.id, tier, surged, from: now, until: now + ticks, left: spell.count }
   if (tier === 'perfect') inspire(f, side, 14, events)
   events.push({ type: 'windup', side, spell, tier, surged, ticks })
@@ -166,7 +223,9 @@ function release(fight: Fight, side: Side, events: FightEvent[]): void {
   const f = fight.fighters[side], now = fight.tick, casting = f.casting
   if (!casting || now < casting.until) return
   const spell = spellOf(casting.spell)
+  const level = f.levels[f.book.indexOf(spell.id)]
   let power = percent(spell.power, POWER_PERCENT[casting.tier])
+  power += Math.round((power * LEVEL_POWER[level - 1]) / 100)
   if (casting.surged) power = percent(power, 150)
   if (now < f.jinxed) power = percent(power, 75)
   power = Math.max(1, power)
@@ -297,10 +356,10 @@ function endure(fight: Fight, side: Side, events: FightEvent[]): void {
     f.burn.next = now + BURN_GAP
     hurt(f, side, 1, 'burn', events)
   }
-  const late = now - CRUMBLE
+  const late = now - fight.crumble
   if (late > 0 && late % Math.max(12, RATE - 6 * Math.floor(late / (5 * RATE))) === 0) hurt(f, side, 1, 'crumble', events)
-  f.mana = Math.min(FULL, f.mana + MANA_RATE)
-  if (f.raised === null) f.guard = Math.min(FULL, f.guard + (now < f.staggered ? 0 : GUARD_RATE))
+  f.mana = Math.min(FULL, f.mana + f.manaRate + (now % 10 < f.manaExtra ? 1 : 0))
+  if (f.raised === null) f.guard = Math.min(f.fullGuard, f.guard + (now < f.staggered ? 0 : GUARD_RATE))
   else if ((f.guard = Math.max(0, f.guard - GUARD_COST)) === 0) lower(f, side, now + GUARD_GAP * 2, events)
   if (f.ward && now >= f.ward.until) {
     f.ward = null
@@ -326,7 +385,7 @@ function hurt(f: Fighter, side: Side, amount: number, source: 'spell' | 'chip' |
 }
 
 function heal(f: Fighter, side: Side, most: number, events: FightEvent[]): void {
-  const amount = Math.min(most, MAX_HEALTH - f.health)
+  const amount = Math.min(most, f.fullHealth - f.health)
   if (amount <= 0) return
   f.health += amount
   events.push({ type: 'heal', side, amount, health: f.health })

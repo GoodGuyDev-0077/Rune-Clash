@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { FULL, IDLE, newFight, PAGES, step, type Fight, type FightEvent, type Input } from '../src/rules/fight.ts'
-import { RIVALS, STARTERS } from '../src/rules/ladder.ts'
-import { createRival, EVEN, type Style } from '../src/rules/rival.ts'
-import { SPELLS, spellOf } from '../src/rules/spells.ts'
+import { FULL, IDLE, newFight, step, type Fight, type FightEvent, type Input } from '../src/rules/fight.ts'
+import { BATTLES, STARTERS } from '../src/rules/ladder.ts'
+import { createRival, EVEN, styleAt, type Style } from '../src/rules/rival.ts'
+import { SPELLS } from '../src/rules/spells.ts'
 
 /** The rival sits in seat 1, against a scripted player. */
 function watch(style: Partial<Style>, seed: number, books: [string[], string[]], plan: Record<number, Partial<Input>>, ticks = 300, prepare?: (f: Fight) => void) {
@@ -76,8 +76,9 @@ test('it feints: a heavy rune dropped to raise the guard', () => {
 
 test('it is cheap to run, and hardly ever casts what it cannot afford', () => {
   let ticks = 0, refused = 0, spent = 0
-  for (const rival of RIVALS) {
-    const fight = newFight([STARTERS, rival.book]), player = createRival(EVEN, 1), foe = createRival(rival.style, 2)
+  const foes = BATTLES.flatMap((b) => b.foes)
+  for (const rival of foes) {
+    const fight = newFight([STARTERS, rival.book ?? STARTERS]), player = createRival(EVEN, 1), foe = createRival(rival.style, 2)
     while (fight.outcome === null) {
       const a = player(fight, 0), from = performance.now(), b = foe(fight, 1)
       spent += performance.now() - from
@@ -86,24 +87,41 @@ test('it is cheap to run, and hardly ever casts what it cannot afford', () => {
     }
   }
   expect(spent / ticks).toBeLessThan(0.05)
-  expect(refused).toBeLessThan(RIVALS.length * 2)
+  expect(refused).toBeLessThan(foes.length * 2)
 })
 
-test('the ladder: real books, and a real choice after every win, whatever was taken before', () => {
-  expect(RIVALS).toHaveLength(8)
-  expect(new Set(RIVALS.map((r) => r.id)).size).toBe(8)
-  for (const book of [STARTERS, ...RIVALS.map((r) => r.book)]) expect(() => newFight([book, book])).not.toThrow()
-  expect(STARTERS).toHaveLength(PAGES)
-  expect(STARTERS.map((id) => spellOf(id).type).sort()).toEqual(['hex', 'strike', 'strike', 'strike', 'strike', 'ward'])
-
-  const climb = (place: number, owned: string[]): void => {
-    const rival = RIVALS[place]
-    if (!rival) return
-    const fresh = rival.pages.filter((id) => !owned.includes(id))
-    if (new Set(rival.pages).size !== 3 || fresh.length < 2) throw new Error(`${rival.name} leaves ${fresh} to someone with ${owned}`)
-    for (const id of fresh) climb(place + 1, [...owned, id])
+test('it plays any book of one to six pages', () => {
+  for (const seed of seeds.slice(0, 20)) for (let size = 1; size <= 6; size++) {
+    const book = Array.from({ length: size }, (_, i) => SPELLS[(seed + i * 7) % SPELLS.length].id)
+    const { events } = watch(styleAt(1), seed, [['ember'], book], {}, 1800, (f) => { f.fighters[1].health = 60 })
+    const used = new Set(events.flatMap((e) => (e.type === 'windup' && e.side === 1 ? [e.spell.id] : [])))
+    // Hurt, so that healing is worth something. A fight can be over before all six were shown.
+    expect(used.size, book.join()).toBeGreaterThanOrEqual(Math.min(size, 2))
   }
-  climb(0, STARTERS)
-  for (const rival of RIVALS) for (const id of rival.pages) expect(rival.book).toContain(id)
-  expect(new Set([...STARTERS, ...RIVALS.flatMap((r) => r.pages)]).size).toBe(SPELLS.length)
 })
+
+test('mana from levels and special duels is counted: it never asks for a spell too early', () => {
+  for (const [twist, mana] of [['thin', 0], ['storm', 10]] as const) {
+    const power = { health: 0, mana, guard: 0, spells: {} }, fight = newFight([['ember'], ['meteor', 'fireball']], { twist, powers: [power, power] })
+    const rival = createRival({ ...styleAt(1), feint: 0 }, 3), events: FightEvent[] = []
+    for (let t = 0; t < 1200; t++) events.push(...step(fight, [IDLE, rival(fight, 1)]))
+    expect(events.filter((e) => e.type === 'refused'), twist).toEqual([])
+    expect(events.some((e) => e.type === 'windup'), twist).toBe(true)
+  }
+})
+
+test('skill rises smoothly from clumsier than Pip to as good as Vesper', () => {
+  const style = (id: string) => BATTLES.find((b) => b.id === id)!.foes[0].style
+  const beats = (a: Style, b: Style) => {
+    let wins = 0
+    for (const seed of seeds) {
+      const fight = newFight([STARTERS, STARTERS]), left = createRival(a, seed), right = createRival(b, seed + 1000)
+      while (fight.outcome === null) step(fight, [left(fight, 0), right(fight, 1)])
+      wins += fight.outcome === 0 ? 1 : fight.outcome === 1 ? 0 : 0.5
+    }
+    return wins / seeds.length
+  }
+  expect(beats(styleAt(0), style('pip'))).toBeLessThan(0.45)
+  expect(Math.abs(beats(styleAt(1), style('vesper')) - 0.5)).toBeLessThan(0.15)
+  for (const skill of [0.25, 0.5, 0.75, 1]) expect(beats(styleAt(skill), styleAt(skill - 0.25)), `${skill}`).toBeGreaterThan(0.6)
+}, 60_000)

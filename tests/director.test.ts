@@ -1,6 +1,6 @@
 import { Object3D, PerspectiveCamera, Scene } from 'three/webgpu'
 import { expect, test, vi } from 'vitest'
-import { newFight, step, type Input } from '../src/rules/fight.ts'
+import { FULL, IDLE, newFight, step, type Input } from '../src/rules/fight.ts'
 import { SPELLS } from '../src/rules/spells.ts'
 import { clock, tick } from '../src/scene/clock.ts'
 import { createDirector } from '../src/scene/director.ts'
@@ -11,9 +11,10 @@ vi.stubGlobal('innerHeight', 720)
 const quiet = <T,>(known: object = {}) => new Proxy(known, { get: (on, key) => Reflect.get(on, key) ?? (() => {}) }) as T
 
 function theatre() {
+  const blows: [side: number, force: number][] = [], shots: string[] = []
   const flying = new Map<Bolt, Object3D>(), standing = new Set<Ward>(), poses = ['idle', 'idle'], up = [false, false]
   let turns = 0
-  const mages = [0, 1].map((side) => ({ root: new Object3D(), hand: new Object3D(), chest: new Object3D(), update() {}, pose: (p: string) => { poses[side] = p } })) as unknown as [Mage, Mage]
+  const mages = [0, 1].map((side) => ({ root: new Object3D(), hand: new Object3D(), chest: new Object3D(), update() {}, pose: (p: string) => { poses[side] = p }, struck: (force: number) => { blows.push([side, force]) } })) as unknown as [Mage, Mage]
   const vfx = quiet<Vfx>({
     charge: () => quiet(),
     guard: (mage: Mage) => quiet({ raise: () => { up[mages.indexOf(mage)] = true }, lower: () => { up[mages.indexOf(mage)] = false } }),
@@ -32,8 +33,8 @@ function theatre() {
       return ward
     },
   })
-  const director = createDirector({ stage: quiet<Stage>({ scene: new Scene(), camera: new PerspectiveCamera() }), hud: quiet<Hud>(), sound: quiet<Sound>(), vfx, mages })
-  return { director, flying, standing, poses, up, mages, turns: () => turns }
+  const director = createDirector({ stage: quiet<Stage>({ scene: new Scene(), camera: new PerspectiveCamera(), shot: (name: string) => { shots.push(name) } }), hud: quiet<Hud>(), sound: quiet<Sound>(), vfx, mages })
+  return { director, flying, standing, poses, up, mages, blows, shots, turns: () => turns }
 }
 
 /** Repeatable, busy play: many guards, so that strikes are thrown back often. */
@@ -74,4 +75,51 @@ test('whatever happens in a fight, the stage shows exactly what is in the air an
     turns += count()
   }
   expect(turns).toBeGreaterThan(20)
+})
+
+/** Both mages stand still, except that one of them casts its first page. */
+function duel(caster: 0 | 1, spell: string, health = 100) {
+  const stage = theatre(), fight = newFight([[spell], [spell]])
+  fight.fighters.forEach((f) => { f.mana = FULL; f.health = health })
+  const run = (ticks: number, guard = false) => {
+    for (let i = 0; i < ticks; i++) {
+      const cast = fight.tick === 0 && !guard ? { page: 0, tier: 'steady' as const } : null
+      const inputs: [Input, Input] = [{ ...IDLE, guard }, IDLE]
+      inputs[caster] = { ...inputs[caster], cast }
+      tick(1 / 60)
+      stage.director.show(fight, step(fight, inputs))
+      stage.director.update(fight, 0)
+    }
+  }
+  return { ...stage, fight, run }
+}
+
+test('the harder the spell, the harder the blow, and only on the mage it lands on', () => {
+  const [spark, ball, meteor] = ['ember', 'fireball', 'meteor'].map((spell) => {
+    const { blows, run } = duel(0, spell)
+    run(200)
+    expect(blows.map(([side]) => side)).toEqual([1])
+    return blows[0][1]
+  })
+  expect(ball).toBeGreaterThan(spark * 1.4)
+  expect(meteor).toBeGreaterThan(ball * 1.7)
+})
+
+test('the last blow is as hard as any, and closes in on whoever fell', () => {
+  for (const [caster, shot] of [[0, 'last'], [1, 'lastPlayer']] as const) {
+    const { blows, shots, fight, director, run } = duel(caster, 'ember', 1)
+    run(200)
+    expect(blows).toEqual([[caster ? 0 : 1, 1]])
+    void director.finish(fight)
+    expect(shots).toEqual([shot])
+    clock.scale = 1
+  }
+})
+
+test('a mage who lowers the guard goes back to standing still', () => {
+  const { poses, run } = duel(1, 'ember')
+  run(20, true)
+  expect(poses[0]).toBe('ward')
+  run(2)
+  expect(poses[0]).toBe('idle')
 })

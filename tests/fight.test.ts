@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
-import { CRUMBLE, FULL, IDLE, MAX_HEALTH, newFight, PARRY, step, type Fight, type FightEvent, type Input, type Side } from '../src/rules/fight.ts'
+import { CRUMBLE, FULL, IDLE, MANA_RATE, MAX_HEALTH, newFight, NO_POWER, PARRY, revive, step, type Fight, type FightEvent, type Input, type Power, type Side, type Terms } from '../src/rules/fight.ts'
 import { SPELLS, spellOf } from '../src/rules/spells.ts'
 
 type Plan = Record<number, Partial<Input>>
 const hold = (from: number, to: number, input: Partial<Input>): Plan => Object.fromEntries(Array.from({ length: to - from }, (_, i) => [from + i, input]))
 const cast = (page = 0, tier: 'fizzle' | 'steady' | 'perfect' = 'steady') => ({ cast: { page, tier } })
 
-function run(books: [string[], string[]], plans: [Plan, Plan], ticks = 400, prepare?: (f: Fight) => void) {
-  const fight = newFight(books)
+function run(books: [string[], string[]], plans: [Plan, Plan], ticks = 400, prepare?: (f: Fight) => void, terms?: Terms) {
+  const fight = newFight(books, terms)
   for (const f of fight.fighters) f.mana = FULL
   prepare?.(fight)
   const log: (FightEvent & { at: number })[] = []
@@ -165,4 +165,86 @@ test('two computers that exchange only inputs see the same fight, and neither se
     expect(swapped.outcome).toBe(here.outcome === 'draw' ? 'draw' : here.outcome === 0 ? 1 : 0)
     expect(swapped.fighters.map((f) => f.health)).toEqual(here.fighters.map((f) => f.health).reverse())
   }
+})
+
+const power = (more: Partial<Power>): Power => ({ ...NO_POWER, ...more })
+
+test('points give health, mana and guard to the mage who has them, and nothing else changes', () => {
+  const { fight } = run([['ember'], ['ember']], [{}, {}], 100, (f) => { for (const each of f.fighters) each.mana = 0 }, { powers: [power({ health: 10, mana: 10, guard: 10 }), NO_POWER] })
+  const [strong, plain] = fight.fighters
+  expect([plain.health, plain.guard, plain.mana]).toEqual([MAX_HEALTH, FULL, 100 * MANA_RATE])
+  expect(strong.health).toBeGreaterThan(MAX_HEALTH)
+  expect(strong.guard).toBeGreaterThan(FULL)
+  expect(strong.mana).toBe(100 * (MANA_RATE + 1))
+  const one = run([['ember'], ['ember']], [{}, {}], 100, (f) => { f.fighters[0].mana = 0 }, { powers: [power({ mana: 3 }), NO_POWER] })
+  expect(one.fight.fighters[0].mana).toBe(100 * MANA_RATE + 30)
+  expect(newFight([['ember'], ['ember']], { powers: [NO_POWER, NO_POWER], twist: null })).toEqual(newFight([['ember'], ['ember']]))
+})
+
+test('healing stops at the full health of the mage at hand', () => {
+  const tide = (missing: number) => run([['ember'], ['healing-tide']], [{}, { 1: cast() }], 60, (f) => { f.fighters[1].health -= missing }, { powers: [NO_POWER, power({ health: 10 })] })
+  expect(tide(3).fight.fighters[1].health).toBe(tide(0).fight.fighters[1].fullHealth)
+  expect(tide(3).find('heal', 1)[0].amount).toBe(3)
+})
+
+test('a spell of a higher level hits harder and rests less, every spell gains, and others stay as they are', () => {
+  const at = (id: string, level: number) => {
+    const { find, fight } = run([[id, 'firestorm'], ['maelstrom']], [{ 1: cast() }, {}], 400, undefined, { powers: [power({ spells: level > 1 ? { [id]: level } : {} }), NO_POWER] })
+    return { power: find('launch', 0)[0]?.shot.power ?? find('ward', 0).length, ready: fight.fighters[0].ready[0] }
+  }
+  for (const { id, type } of SPELLS.filter((s) => s.id !== 'firestorm')) {
+    const levels = [1, 2, 3, 4, 5].map((level) => at(id, level))
+    for (let i = 1; i < 5; i++) expect(levels[i].ready, id).toBeLessThan(levels[i - 1].ready)
+    if (type !== 'ward') {
+      expect(levels[0].power).toBe(spellOf(id).power)
+      expect(levels[4].power, id).toBeGreaterThan(levels[0].power)
+    }
+  }
+  const other = run([['ember', 'firestorm'], ['ember']], [{ 1: cast(1) }, {}], 400, undefined, { powers: [power({ spells: { ember: 5 } }), NO_POWER] })
+  expect(other.find('damage', 1)[0].amount).toBe(spellOf('firestorm').power)
+})
+
+test('each twist changes its one rule for both mages', () => {
+  const after = (twist: Terms['twist'], ticks = 100) => run([['ember'], ['ember']], [{}, {}], ticks, (f) => { for (const each of f.fighters) each.mana = 0 }, { twist })
+  const mana = (twist: Terms['twist']) => after(twist).fight.fighters.map((f) => f.mana / 100)
+  expect(mana(null)).toEqual([MANA_RATE, MANA_RATE])
+  expect(mana('thin')[0]).toBeLessThan(MANA_RATE)
+  expect(mana('storm')[0]).toBeGreaterThan(MANA_RATE)
+  expect(after('glass').fight.fighters.map((f) => f.health)).toEqual([MAX_HEALTH / 2, MAX_HEALTH / 2])
+  expect(after('crumbling', CRUMBLE).find('damage', 0)[0].at).toBeLessThan(CRUMBLE / 2)
+  expect(after(null, CRUMBLE).find('damage')).toHaveLength(0)
+  for (const twist of ['thin', 'storm', 'crumbling', 'glass'] as const) {
+    const [a, b] = after(twist, CRUMBLE).fight.fighters
+    expect(a).toEqual(b)
+  }
+  // These two only change what is shown, and who comes next.
+  for (const twist of ['veiled', 'gauntlet'] as const) expect(newFight([['ember'], ['ember']], { twist })).toEqual(newFight([['ember'], ['ember']]))
+})
+
+test('health brought from the duel before', () => {
+  const start = (health: number, terms: Terms = {}) => newFight([['ember'], ['ember']], { ...terms, start: health }).fighters.map((f) => f.health)
+  expect(start(37)).toEqual([37, MAX_HEALTH])
+  expect(start(0)).toEqual([1, MAX_HEALTH])
+  expect(start(500)).toEqual([MAX_HEALTH, MAX_HEALTH])
+  expect(start(80, { twist: 'glass' })).toEqual([MAX_HEALTH / 2, MAX_HEALTH / 2])
+})
+
+test('a fallen mage gets back up under a clear sky, and the duel goes on', () => {
+  const { fight } = run([['ember'], ['fireball', 'meteor']], [{}, { 1: cast(0), 2: cast(1) }], 90, (f) => { f.fighters[0].health = 3 })
+  expect(fight.outcome).toBe(1)
+  fight.shots.push({ id: 99, side: 1, spell: 'ember', tier: 'steady', power: 5, from: fight.tick, lands: fight.tick + 9, rally: 0 })
+  const theirs = fight.fighters[1].health
+  revive(fight, 0)
+  expect(fight.outcome).toBeNull()
+  expect(fight.shots).toEqual([])
+  expect(fight.fighters.map((f) => [f.casting, f.queued])).toEqual([[null, null], [null, null]])
+  expect(fight.fighters[0]).toMatchObject({ health: MAX_HEALTH / 2, guard: FULL, burn: { left: 0 } })
+  expect(fight.fighters[1].health).toBe(theirs)
+  for (let i = 0; i < 300; i++) step(fight, [IDLE, IDLE])
+  expect(fight.fighters[0].health).toBe(MAX_HEALTH / 2)
+  // Falling to the crumbling ruin: there is a while to play before it hurts again.
+  const late = run([['ember'], ['ember']], [{}, {}], CRUMBLE + 60 * 60, (f) => { f.fighters[0].health = 20 }).fight
+  revive(late, 0)
+  for (let i = 0; i < 20 * 60; i++) step(late, [IDLE, IDLE])
+  expect(late.fighters[0].health).toBe(MAX_HEALTH / 2)
 })

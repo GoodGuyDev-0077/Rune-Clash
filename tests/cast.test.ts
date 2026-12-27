@@ -1,12 +1,12 @@
 // The models that art/build.py wrote: the game and phones depend on these limits.
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { RIVALS } from '../src/rules/ladder.ts'
+import { BATTLES } from '../src/rules/ladder.ts'
 
 const BONES = 17
 const LENGTHS = { hips: 3, pelvis: 3, chest: 3, head: 3, left: 3, palm: 3, grip: 3, staff: 3 } as const
 
-test.each(['player', 'friend', ...RIVALS.map((r) => r.id)])('%s has a model the game can show', (id) => {
+test.each(['player', 'friend', ...new Set(BATTLES.flatMap((b) => b.foes.map((f) => f.mage)))])('%s has a model the game can show', (id) => {
   const file = readFileSync(new URL(`../public/models/${id}.glb`, import.meta.url))
   expect(file.length).toBeLessThan(620_000)
   const length = file.readUInt32LE(12)

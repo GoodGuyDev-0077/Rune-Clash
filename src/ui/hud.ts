@@ -1,6 +1,6 @@
 import '@fontsource-variable/grenze-gotisch'
 import './hud.css'
-import { FULL, MAX_HEALTH, PARRY, type Fight, type FightEvent, type Fighter, type Side } from '../rules/fight.ts'
+import { FULL, PARRY, type Fight, type FightEvent, type Fighter, type Side } from '../rules/fight.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf, type Spell, type SpellType } from '../rules/spells.ts'
 import type { Hud, ScreenPoint } from '../types.ts'
@@ -62,9 +62,11 @@ function page(parent: Element, spell: Spell, key: number): Page {
   return { el, shade: el.querySelector('.shade')!, count: el.querySelector('.count')!, spell, state: '', left: -1, seconds: -1 }
 }
 
-function updatePage(p: Page, f: Fighter, index: number, now: number): void {
-  const wait = Math.max(0, f.ready[index] - now)
-  const state = f.casting?.spell === p.spell.id ? 'wound' : wait ? 'resting' : f.mana < p.spell.mana * RATE ? 'poor' : 'ready'
+/** secret: don't show which page is being cast. */
+function updatePage(p: Page, f: Fighter, index: number, now: number, secret: boolean): void {
+  const cast = f.casting?.spell === p.spell.id
+  const wait = cast && secret ? 0 : Math.max(0, f.ready[index] - now)
+  const state = cast && !secret ? 'wound' : wait ? 'resting' : f.mana < p.spell.mana * RATE ? 'poor' : 'ready'
   if (state !== p.state) {
     if (p.state) p.el.classList.remove(p.state)
     p.el.classList.add((p.state = state))
@@ -106,6 +108,7 @@ export function createHud(root: HTMLElement): Hud {
       burn: find('.burn'),
       jinx: find('.jinx'),
       health: -1,
+      full: 100,
       pages: [] as Page[],
     }
   })
@@ -134,6 +137,9 @@ export function createHud(root: HTMLElement): Hud {
   const blockRing = block.querySelector<SVGElement>('.closing')!
   const blockWord = block.querySelector('p')!
 
+  const edge = add(top, 'edge')
+  top.prepend(edge) // under the bars, which must stay readable
+  const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const stalled = add(top, 'stalled')
   stalled.setAttribute('role', 'status')
   const words = [add(root, 'word side0'), add(root, 'word side1'), add(root, 'word middle')]
@@ -147,6 +153,7 @@ export function createHud(root: HTMLElement): Hud {
   let height = innerHeight
   addEventListener('resize', () => ([width, height] = [innerWidth, innerHeight]))
 
+  let veiled = false
   let told = ''
   let tellAt = ''
   let tellScale = -1
@@ -164,6 +171,14 @@ export function createHud(root: HTMLElement): Hud {
   }
   const say = (slot: 0 | 1 | 2, html: string, cls = '') => flash(words[slot], cls ? `<em class="${cls}">${html}</em>` : html, 1000)
 
+  /** The player is hurt: red closes in from the edges of the screen, and a phone shudders. force 0-1. */
+  function wince(force: number): void {
+    for (const old of edge.getAnimations()) old.cancel()
+    edge.animate({ opacity: [(0.35 + 0.65 * force) * (calm.matches ? 0.5 : 1), 0], transform: [calm.matches ? 'none' : 'scale(1)', calm.matches ? 'none' : 'scale(1.25)'] }, { duration: 260 + 340 * force, easing: 'ease-out' })
+    buzz(25 + 95 * force)
+  }
+  const buzz = (ms: number) => { if (!calm.matches) navigator.vibrate?.(ms) }
+
   function pop(side: Side, html: string, cls: string, at: ScreenPoint, size: number): void {
     const [dx, dy] = [[0, 8], [56, -4], [-56, -4], [28, 46]][popped[side]++ % 4]
     const el = add(pops, `pop ${cls}`, `<b>${html}</b>`)
@@ -172,26 +187,28 @@ export function createHud(root: HTMLElement): Hud {
     setTimeout(() => el.remove(), 800)
   }
 
-  function health(side: Side, value: number): void {
+  function health(side: Side, value: number, full = sides[side].full): void {
     const s = sides[side]
-    if (value === s.health) return
+    if (value === s.health && full === s.full) return
     const loss = value < s.health
     const first = s.health < 0
     s.health = value
+    s.full = full
     // The bar that moves late shows what changed: the pale ghost on damage, the fill on healing.
     const slow = 'transform .4s .35s cubic-bezier(.6, 0, .3, 1)'
     s.red.style.transition = !first && !loss ? slow : 'none'
     s.ghost.style.transition = !first && loss ? slow : 'none'
-    s.red.style.transform = s.ghost.style.transform = `scaleX(${value / MAX_HEALTH})`
+    s.red.style.transform = s.ghost.style.transform = `scaleX(${value / full})`
     s.hp.textContent = String(value)
-    s.healthBar.setAttribute('aria-label', `${s.name.textContent} health ${value}`)
-    s.el.classList.toggle('low', value <= 25)
+    s.hp.dataset.full = String(full)
+    s.healthBar.setAttribute('aria-label', `${s.name.textContent} health ${value} of ${full}`)
+    s.el.classList.toggle('low', value <= full / 4)
   }
 
   function updateTell(fight: Fight, head: ScreenPoint): void {
     const f = fight.fighters[1]
     const casting = f.casting
-    const state = casting ? casting.spell : f.drawing ? 'veiled' : ''
+    const state = casting && !veiled ? casting.spell : casting || f.drawing ? 'veiled' : ''
     if (state !== told) {
       told = state
       tell.className = 'tell'
@@ -239,7 +256,8 @@ export function createHud(root: HTMLElement): Hud {
   }
 
   return {
-    open(names) {
+    open(names, secret = false) {
+      veiled = secret
       sides.forEach((s, i) => {
         s.name.textContent = names[i]
         s.health = -1
@@ -262,19 +280,19 @@ export function createHud(root: HTMLElement): Hud {
         const s = sides[side]
         const f = fight.fighters[side]
         if (!s.pages.length) s.pages = f.book.map((id, i) => page(side ? theirs : mine, spellOf(id), side ? 0 : i + 1))
-        health(side, f.health)
+        health(side, f.health, f.fullHealth)
         fill(s.mana, f.mana / FULL)
         const before = s.focus.value
         fill(s.focus, f.focus / FULL)
         if (s.focus.value !== before) s.focusRow.classList.toggle('full', f.focus >= FULL)
-        const guarded = f.guard >= FULL
+        const guarded = f.guard >= f.fullGuard
         if (s.guardRow.hidden !== guarded) s.guardRow.hidden = guarded
-        if (!guarded) fill(s.guard, f.guard / FULL)
+        if (!guarded) fill(s.guard, f.guard / f.fullGuard)
         const burning = f.burn.left > 0
         const jinxed = fight.tick < f.jinxed
         if (s.burn.hidden === burning) s.burn.hidden = !burning
         if (s.jinx.hidden === jinxed) s.jinx.hidden = !jinxed
-        for (let i = 0; i < s.pages.length; i++) updatePage(s.pages[i], f, i, fight.tick)
+        for (let i = 0; i < s.pages.length; i++) updatePage(s.pages[i], f, i, fight.tick, veiled && side === 1)
       }
       updateTell(fight, heads[1])
       updateBlock(fight, heads[0], lead)
@@ -282,8 +300,10 @@ export function createHud(root: HTMLElement): Hud {
     play(event: FightEvent, at) {
       if (event.type === 'damage') {
         health(event.side, event.health)
-        const small = event.source !== 'spell'
-        pop(event.side, `\u2212${event.amount}`, event.source, at, small ? 24 : Math.min(64, 30 + event.amount * 1.3))
+        const { amount } = event, slight = event.source !== 'spell' && amount < 8
+        const size = slight ? 24 : Math.min(96, 32 + amount * 2.2) * Math.max(0.65, Math.min(1, Math.min(width, height) / 640))
+        pop(event.side, `\u2212${amount}`, amount >= 14 ? `${event.source} heavy` : event.source, at, size)
+        if (event.side === 0 && !slight) wince(Math.min(1, 0.2 + amount / 35))
       } else if (event.type === 'heal') {
         health(event.side, event.health)
         pop(event.side, `+${event.amount}`, 'heal', at, 34)
@@ -294,8 +314,10 @@ export function createHud(root: HTMLElement): Hud {
         const chip = add(cast.el, `tier ${event.tier}`)
         chip.textContent = event.tier === 'perfect' ? 'Perfect' : 'Fizzle'
         setTimeout(() => chip.remove(), 900)
-      } else if (event.type === 'parry') say(event.side, event.shot.rally ? `Parry! <small>\u00d7${event.shot.rally + 1}</small>` : 'Parry!', 'parry')
-      else if (event.type === 'drop') say(event.side, event.reason === 'hit' ? 'Interrupted' : 'Feint', event.reason)
+      } else if (event.type === 'parry') {
+        if (event.side === 0) buzz(15)
+        say(event.side, event.shot.rally ? `Parry! <small>\u00d7${event.shot.rally + 1}</small>` : 'Parry!', 'parry')
+      } else if (event.type === 'drop') say(event.side, event.reason === 'hit' ? 'Interrupted' : 'Feint', event.reason)
       else if (event.type === 'guarded' && event.broken) say(event.side, 'Guard broken', 'broken')
       else if (event.type === 'clash') say(2, 'Clash')
       else if (event.type === 'absorb') say(event.side, 'Warded')

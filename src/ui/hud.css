@@ -24,6 +24,7 @@
 .side1 .health .fill { background: linear-gradient(#4fd0e8 0 38%, #1d7f9c 38%); }
 .hp { position: absolute; inset: 0; padding: 0 8px; font-size: 22px; font-weight: 900; line-height: 22px; text-align: left; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
 .side1 .hp { text-align: right; }
+.hp::after { content: '/' attr(data-full); font-size: .68em; font-weight: 800; }
 .low .health { border-color: var(--bone); border-style: dashed; }
 .slim { margin-top: 6px; width: 78%; }
 .side1 .slim { margin-left: auto; }
@@ -141,13 +142,18 @@
 .word em.refused { font-size: .8em; color: #c3bed0; }
 @keyframes word { 0% { opacity: 0; transform: scale(1.7); } 18%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
 
+/* Red at the edges when the player is hurt. Only shown by its animation. */
+.edge { position: absolute; inset: 0; opacity: 0; will-change: opacity, transform; background: radial-gradient(closest-side, #ff2a1a00 62%, #ff2a1a70 86%, #d3100ae0) 50% / 116% 116%; }
+
 .pops { position: absolute; inset: 0; overflow: hidden; }
 .pop { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .pop b { position: absolute; translate: -50% -50%; white-space: nowrap; font-weight: 900; line-height: 1; color: #fff3dc; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; animation: pop .8s cubic-bezier(.2, 1.5, .4, 1) both; }
 .pop.chip b { color: #d8d3e6; }
+.pop.heavy b { color: #ffc23e; -webkit-text-stroke-width: 10px; animation-name: slam; }
 .pop.burn b { color: #ff9a4e; }
 .pop.crumble b { color: #c9b9a4; }
 .pop.heal b { color: #9dffb8; }
+@keyframes slam { 0% { opacity: 0; transform: scale(3) rotate(-9deg); } 14% { opacity: 1; transform: scale(.86) rotate(3deg); } 26%, 74% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-26px); } }
 @keyframes pop { 0% { opacity: 0; transform: scale(2); } 20%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); } }
 
 .stalled { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-size: 30px; font-weight: 800; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }

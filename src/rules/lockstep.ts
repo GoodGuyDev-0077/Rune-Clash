@@ -1,6 +1,6 @@
 // A duel between two computers. Both run the same fight and exchange nothing but inputs. Each input counts a few ticks after
 // it was made, so that it has time to reach the friend. Pure: src/friend.ts does the talking.
-import { IDLE, newFight, other, PAGES, step, type Fight, type FightEvent, type Input, type Shot, type Side } from './fight.ts'
+import { IDLE, newFight, other, PAGES, step, type Fight, type FightEvent, type Input, type Power, type Shot, type Side } from './fight.ts'
 import { RATE } from './spells.ts'
 import type { Tier } from './rune.ts'
 
@@ -46,10 +46,10 @@ export function mirrorEvent(event: FightEvent): FightEvent {
   return 'shot' in seen ? { ...seen, shot: flip(seen.shot) } : seen
 }
 
-/** books and seat: 0 is whoever sent the invitation, on both computers. delay must be the same on both too. */
+/** books, powers and seat: 0 is whoever sent the invitation, on both computers. delay must be the same on both too. */
 export type Lockstep = ReturnType<typeof createLockstep>
-export function createLockstep(books: [string[], string[]], seat: Side, delay: number) {
-  const fight = newFight(books)
+export function createLockstep(books: [string[], string[]], seat: Side, delay: number, powers?: readonly [Power, Power]) {
+  const fight = newFight(books, { powers })
   const mine = Array<number>(delay).fill(pack(IDLE)), theirs = Array<number>(delay).fill(pack(IDLE))
   let owed = 0
   let agreed = 0

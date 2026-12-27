@@ -2,11 +2,12 @@
 // Temporary: removed before release.
 import * as THREE from 'three/webgpu'
 import { harness } from './harness.ts'
-import { RIVALS } from '../src/rules/ladder.ts'
+import { BATTLES } from '../src/rules/ladder.ts'
 import { clock } from '../src/scene/clock.ts'
 import { createMage } from '../src/scene/mage.ts'
 import { part, toonMaterial } from '../src/scene/toon.ts'
 
+const RIVALS = BATTLES.filter((b) => b.kind === 'rival')
 const h = await harness({ background: 0x2b2a5c })
 const floor = new THREE.Mesh(part(new THREE.CylinderGeometry(14, 14, 0.3, 40), 0x6d6a92), toonMaterial({ flat: true }))
 floor.position.y = -0.15

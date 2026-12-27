@@ -1,5 +1,5 @@
 // The computer's mage. It sees what a player sees, a moment late, and acts through the same inputs.
-import { FULL, MANA_RATE, other, type Fight, type Fighter, type Input, type Side } from './fight.ts'
+import { FULL, other, type Fight, type Fighter, type Input, type Side } from './fight.ts'
 import type { Tier } from './rune.ts'
 import { RATE, spellOf, type Spell, type Weight } from './spells.ts'
 
@@ -40,6 +40,19 @@ export const EVEN: Style = {
   patience: 0.6, quick: 1, normal: 1, grand: 1, ward: 1, hex: 1,
 }
 
+const CLUMSY: Style = {
+  ...EVEN, react: 36, draw: 180, pause: 75, fizzle: 0.42, perfect: 0, guard: 0.2, parry: 0, slop: 20, jumpy: 0.2, interrupt: 0, feint: 0,
+}
+const MASTER: Style = {
+  ...EVEN, react: 15, draw: 100, pause: 8, fizzle: 0.06, perfect: 0.36, guard: 0.3, parry: 0.6, slop: 7, jumpy: 0, interrupt: 0.9, feint: 0.2,
+}
+/** All-round play of any strength: at 0 clumsier than the first rival, at 1 as good as the last. */
+export function styleAt(skill: number): Style {
+  const at = Math.min(1, Math.max(0, skill)), style = { ...EVEN }
+  for (const key of Object.keys(style) as (keyof Style)[]) style[key] = CLUMSY[key] + (MASTER[key] - CLUMSY[key]) * at
+  return style
+}
+
 const DRAW: Record<Weight, number> = { quick: 0.4 * RATE, normal: 0.8 * RATE, grand: 1.4 * RATE }
 
 export function createRival(style: Style, seed: number): (fight: Fight, side: Side) => Input {
@@ -64,6 +77,7 @@ export function createRival(style: Style, seed: number): (fight: Fight, side: Si
   let recent = glimpse
 
   const drawTime = (spell: Spell) => (DRAW[spell.weight] * style.draw) / 100
+  const manaRate = (me: Fighter) => me.manaRate + me.manaExtra / 10
 
   function think(me: Fighter, foe: Fighter, fight: Fight, side: Side): void {
     const now = fight.tick
@@ -72,13 +86,13 @@ export function createRival(style: Style, seed: number): (fight: Fight, side: Si
     const scores = me.book.map((id, page) => {
       const spell = spellOf(id)
       const done = Math.max(now + drawTime(spell), me.casting?.until ?? 0)
-      const wait = Math.max(0, me.ready[page] - done, (spell.mana * RATE - me.mana) / MANA_RATE - (done - now))
+      const wait = Math.max(0, me.ready[page] - done, (spell.mana * RATE - me.mana) / manaRate(me) - (done - now))
       waits[page] = wait
       let score = style[spell.weight] * style.patience ** (wait / RATE)
       if (me.focus === FULL && spell.weight !== 'quick') score *= 1.5
       if (spell.type === 'ward') {
         if (me.ward && me.ward.until > done) return 0
-        return score * style.ward * (spell.extra === 'heal' ? Math.min(2, (100 - me.health) / 25) : 1)
+        return score * style.ward * (spell.extra === 'heal' ? Math.min(2, (4 * (me.fullHealth - me.health)) / me.fullHealth) : 1)
       }
       if (spell.type === 'hex') return score * style.hex * (glimpse.ward || glimpse.raised ? 2 : 1) * (glimpse.staggered ? 0.5 : 1)
       if (glimpse.ward) score *= glimpse.ward.extra === 'reflect' && spell.weight === 'quick' ? 1.5 : 0.4
@@ -172,7 +186,7 @@ export function createRival(style: Style, seed: number): (fight: Fight, side: Si
     const { page } = rune
     const spell = spellOf(me.book[page])
     const due = Math.max(now, me.casting?.until ?? 0)
-    if (me.ready[page] > due || me.mana + (due - now) * MANA_RATE < spell.mana * RATE) return { guard: false, drawing: false, cast: null }
+    if (me.ready[page] > due || me.mana + (due - now) * manaRate(me) < spell.mana * RATE) return { guard: false, drawing: false, cast: null }
     const roll = random()
     const tier: Tier = roll < style.fizzle ? 'fizzle' : roll > 1 - style.perfect ? 'perfect' : 'steady'
     rune = null

@@ -133,7 +133,8 @@ export async function createMage(id: string): Promise<Mage> {
   rig.add(hand)
 
   const time = uniform(0), drag = uniform(vec()), lift = uniform(0)
-  const material = toonMaterial()
+  const aura = { ghost: uniform(0), echo: uniform(new THREE.Color()), flash: uniform(0) }
+  const material = toonMaterial({ aura })
   material.map = model.map
   const sway = attribute<'float'>('_sway', 'float'), g = positionGeometry
   const phase = time.mul(3.4).add(g.z.mul(5)).add(g.y.mul(4)).add(g.x.mul(3))
@@ -153,15 +154,24 @@ export async function createMage(id: string): Promise<Mage> {
   }
 
   const now = Float64Array.from([...IDLE, 0, 0, 0]), speed = new Float64Array(CHANNELS), goal = new Float64Array(CHANNELS)
-  let worn = id, idle = IDLE, seed = 0
+  let worn = id, idle = IDLE, seed = 0, own = 0, ghost: number | null = null
+  let dressed = Promise.resolve()
+  function haunt() {
+    aura.ghost.value = ghost === null ? 0 : 1
+    tint.value.set(ghost ?? own)
+    aura.echo.value.copy(tint.value)
+  }
   function present({ glow, scale = 1, idle: stance }: Show) {
-    tint.value.set(glow)
+    own = glow
+    haunt()
     rig.scale.setScalar(scale)
     idle = flat({ ...REST, ...stance })
     seed = glow % 7 // so two mages never breathe in step
   }
   present(model.show)
   let move = MOVES.idle, age = 0, beat = 0
+  /** Metres the last blow still pushes back, on top of the pose. */
+  let knock = 0
 
   const euler = new THREE.Euler(), from = vec(), to = vec(), bend = vec(), joint = vec(), before = vec(), offset = vec()
   const turn = (bone: number, c: number) => bones[bone].quaternion.setFromEuler(euler.set(now[c], now[c + 1], now[c + 2]))
@@ -208,6 +218,9 @@ export async function createMage(id: string): Promise<Mage> {
     goal[FLOAT] += target === CAST ? sn(t * 2.1) * 0.035 : 0
     if (t % 3.9 < 0.11) goal[OPEN] = 0.05
     for (let k = 0; k < 3; k++) goal[DRAG + k] = 0
+    goal[SLIDE] += knock
+    knock *= Math.exp(-5 * dt)
+    aura.flash.value = Math.max(0, aura.flash.value - clock.realDt * 9) // real time: it must not hang on through a hit-stop
 
     if (dt > 0) for (let i = 0; i < CHANNELS; i++) {
       const cloth = i >= DRAG, z = cloth ? 0.28 : damping, w = PI * 2 * (cloth ? 1.5 : rate * PACE[i]), wd = w * Math.sqrt(1 - z * z)
@@ -270,17 +283,28 @@ export async function createMage(id: string): Promise<Mage> {
   return {
     root, hand, chest,
     pose(name) { move = MOVES[name]; age = 0; beat = 0 },
+    struck(force) {
+      aura.flash.value = 0.6 + 0.4 * force
+      knock = Math.max(knock, force * 1.1)
+      speed[SLIDE] += force * 7
+    },
     // New clothes on the same body, so its materials and everything attached to it stay as they are.
-    async wear(id) {
-      if (id === worn) return
-      worn = id
-      const next = await load(id)
-      if (id !== worn) return
-      for (const old of [body.geometry, light.geometry, material.map]) old?.dispose()
-      body.geometry = next.body
-      light.geometry = next.light
-      material.map = next.map
-      present(next.show)
+    async wear(id, echo = null) {
+      ghost = echo
+      if (id !== worn) {
+        worn = id
+        dressed = load(id).then((next) => {
+          if (id !== worn) return
+          for (const old of [body.geometry, light.geometry, material.map]) old?.dispose()
+          body.geometry = next.body
+          light.geometry = next.light
+          material.map = next.map
+          present(next.show)
+        })
+        dressed.catch(() => { if (id === worn) worn = '' }) // so that it can be tried again
+      }
+      await dressed
+      if (id === worn) haunt()
     },
     update,
   }

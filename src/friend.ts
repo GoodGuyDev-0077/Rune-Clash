@@ -1,8 +1,11 @@
-// The line to a friend's game, by way of server/relay.ts. Nothing that arrives here is trusted.
-import { PAGES, type Fight, type FightEvent, type Input, type Side } from './rules/fight.ts'
+// The line to a friend's or a ranked opponent's game, by way of server/relay.ts. Nothing that arrives here is trusted.
+import { PAGES, type Fight, type FightEvent, type Input, type Power, type Side } from './rules/fight.ts'
+import { validPower } from './rules/growth.ts'
 import { createLockstep, MAX_DELAY, type Lockstep } from './rules/lockstep.ts'
+import { MAX_RATING, START_RATING } from './rules/rank.ts'
 import { RATE } from './rules/spells.ts'
-import { spellIds } from './save.ts'
+import { spellIds, validName } from './save.ts'
+import type { Opponent } from './types.ts'
 
 declare const __BUILD__: string
 
@@ -12,12 +15,16 @@ export const newCode = (): string => Array.from(crypto.getRandomValues(new Uint8
 export const codeIn = (text: string): string | null => /(?:^|duel=)([A-HJ-NP-Z2-9]{5})$/i.exec(text.trim())?.[1].toUpperCase() ?? null
 
 /** What a player brings to the next duel. */
-export type Hand = { book: string[]; ready: boolean }
+export type Hand = Opponent & { book: string[]; power: Power; ready: boolean }
 export type Friend = ReturnType<typeof callFriend>
 
 const RETRY = 1000
 /** How long a call may ring. A host that is still waking the relay can hold it for a while, and then forget it. */
 const PATIENCE = 20000
+/** The same while looking for an opponent, which doesn't last much longer than that. */
+const SHORT_PATIENCE = 5000
+/** Closes a line that failed. The relay tells the other side that it broke, not that somebody left. */
+const FAILED = 4000
 const PING_GAP = 400
 /** Milliseconds there and back, before anything has been measured. */
 const USUAL_TRIP = 100
@@ -31,12 +38,43 @@ export function wakeRelay(): void {
   if (relay) fetch(relay, { mode: 'no-cors' }).catch(() => {}) // callFriend() keeps trying, and tells the player
 }
 
-/** Keeps calling until the friend is there. After that, a lost line is over for good. */
-export function callFriend(code: string, book: string[]) {
+/** Calls the relay, and gives up when it has rung for too long. */
+function ring(path: string, patience: number): WebSocket {
+  const socket = new WebSocket(`${(import.meta.env.VITE_RELAY || location.origin).replace(/^http/, 'ws')}${path}`)
+  const tired = setTimeout(() => socket.close(), patience)
+  for (const event of ['open', 'close']) socket.addEventListener(event, () => clearTimeout(tired))
+  return socket
+}
+
+/** Waits in line for a ranked opponent. Resolves with the code of the room to meet in, or null once over is aborted. */
+export function findOpponent({ rating, level }: { rating: number; level: number }, over: AbortSignal): Promise<string | null> {
+  return new Promise((found) => {
+    let socket: WebSocket
+    let code: string | undefined
+    const dial = () => {
+      if (over.aborted) return found(null)
+      socket = ring(`/match/${__BUILD__}/${rating}/${level}`, SHORT_PATIENCE)
+      socket.onmessage = ({ data }) => {
+        code = /^!match ([A-HJ-NP-Z2-9]{5})$/.exec(String(data))?.[1]
+        if (code) found(code)
+      }
+      socket.onclose = () => { if (!code) setTimeout(dial, RETRY) }
+    }
+    dial()
+    over.addEventListener('abort', () => {
+      found(null)
+      socket.close()
+    }, { once: true })
+  })
+}
+
+/** Keeps calling until the friend is there. After that, a lost line is over for good. who: how sentences for the player begin. */
+export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your opponent' = 'Your friend') {
+  const them = who.replace('Y', 'y')
   const line = new AbortController()
   let socket: WebSocket
   let seat: Side = 0
-  let mine: Hand = { book, ready: false }
+  let mine = hand
   let theirs: Hand | null = null
   let duel: Lockstep | null = null
   let trips: number[] = []
@@ -49,6 +87,8 @@ export function callFriend(code: string, book: string[]) {
     /** The address of this game for others on the same Wi-Fi. null when only this computer can reach it. */
     home: location.origin as string | null,
     get theirs() { return theirs },
+    /** Once the line is over: true when they hung up or closed the game, false when the line broke or the duel failed. */
+    left: false,
     /** There from the moment both are ready, until the next show(). */
     get duel() { return duel },
     /** Called when any of the above has changed. */
@@ -73,11 +113,11 @@ export function callFriend(code: string, book: string[]) {
     },
   }
 
-  function end(reason: string): void {
+  function end(reason: string, why?: number): void {
     if (line.signal.aborted) return
     line.abort(reason)
     clearInterval(pings)
-    socket.close()
+    socket.close(why)
     friend.changed()
   }
   function attempt(act: () => void): void {
@@ -85,7 +125,7 @@ export function callFriend(code: string, book: string[]) {
       act()
     } catch (error) {
       console.error(error)
-      end('The two games no longer match, so this duel is over.')
+      end('The two games no longer match, so this duel is over.', FAILED)
     }
   }
   const send = (message: unknown) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)) }
@@ -100,15 +140,16 @@ export function callFriend(code: string, book: string[]) {
     const trip = trips.sort((a, b) => a - b)[Math.floor(trips.length * 0.75)] ?? USUAL_TRIP
     const delay = Math.min(MAX_DELAY, 3 + Math.ceil((trip / 2 / 1000) * RATE))
     send({ start: delay })
-    const books: [string[], string[]] = [mine.book, theirs.book]
+    const hands: [Hand, Hand] = [mine, theirs]
     mine = { ...mine, ready: false }
     theirs = { ...theirs, ready: false }
     // So that both count down together.
-    setTimeout(() => open(books, delay), trip / 2)
+    setTimeout(() => open(hands, delay), trip / 2)
   }
-  function open(books: [string[], string[]], delay: number): void {
+  /** Seat 0's hand comes first, on both computers. */
+  function open([a, b]: [Hand, Hand], delay: number): void {
     if (line.signal.aborted) return
-    duel = createLockstep(books, seat, delay)
+    duel = createLockstep([a.book, b.book], seat, delay, [a.power, b.power])
     friend.changed()
   }
 
@@ -124,45 +165,48 @@ export function callFriend(code: string, book: string[]) {
     if ('book' in message) {
       const book = spellIds(message.book)
       if (!book.length || book.length > PAGES || book.length !== message.book.length) throw new Error('Not a grimoire')
-      theirs = { book, ready: message.ready === true }
+      const { level, rating } = message
+      const name = validName(message.name), power = validPower(message.power, level)
+      if (!name || !power || !Number.isInteger(rating) || rating < START_RATING || rating > MAX_RATING) throw new Error('Not a mage')
+      theirs = { name, level, rating, book, power, ready: message.ready === true }
       friend.changed()
       return begin()
     }
     if ('start' in message) {
       const delay = message.start
       if (seat !== 1 || !mine.ready || !theirs?.ready || !Number.isInteger(delay) || delay < 1 || delay > MAX_DELAY) throw new Error('Not a start')
-      const books: [string[], string[]] = [theirs.book, mine.book]
+      const hands: [Hand, Hand] = [theirs, mine]
       mine = { ...mine, ready: false }
       theirs = { ...theirs, ready: false }
-      open(books, delay)
+      open(hands, delay)
     }
   }
 
   function dial(): void {
     let refused = false
-    let left = false
-    socket = new WebSocket(`${(import.meta.env.VITE_RELAY || location.origin).replace(/^http/, 'ws')}/duel/${code}`)
-    const patience = setTimeout(() => socket.close(), PATIENCE)
-    socket.onopen = () => clearTimeout(patience)
+    let gone = friend.left = false
+    socket = ring(`/duel/${code}`, PATIENCE)
     socket.onmessage = ({ data }) => {
+      if (line.signal.aborted) return
       const [notice, detail] = String(data).split(' ')
       if (notice === '!open') {
         if (detail !== undefined) friend.home = detail || null
-        wait('Waiting for your friend…')
+        wait(`Waiting for ${them}…`)
       } else if (notice === '!full') {
         refused = true
         wait('Two players are already in this duel.')
       } else if (notice === '!here') {
         seat = detail === '1' ? 1 : 0
         send({ build: __BUILD__ })
-      } else if (notice === '!left') left = true
-      else attempt(() => heard(data))
+      } else if (notice === '!left' || notice === '!lost') {
+        gone = true
+        friend.left = notice === '!left'
+      } else attempt(() => heard(data))
     }
     socket.onclose = () => {
-      clearTimeout(patience)
       if (line.signal.aborted) return
-      if (theirs) return end(left ? 'Your friend has left.' : navigator.onLine ? 'The connection to your friend broke.' : 'You lost your connection.')
-      if (!refused && !left) wait(null)
+      if (theirs) return end(friend.left ? `${who} has left.` : navigator.onLine ? `The connection to ${them} broke.` : 'You lost your connection.')
+      if (!refused && !gone) wait(null)
       setTimeout(() => { if (!line.signal.aborted) dial() }, RETRY)
     }
   }

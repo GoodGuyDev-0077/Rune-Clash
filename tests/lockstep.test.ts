@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { IDLE, newFight, step, type Fight, type FightEvent, type Input, type Side } from '../src/rules/fight.ts'
+import { IDLE, newFight, revive, step, type Fight, type FightEvent, type Input, type Side } from '../src/rules/fight.ts'
+import { powerAt } from '../src/rules/growth.ts'
 import { createLockstep, mirror, mirrorEvent, pack, unpack } from '../src/rules/lockstep.ts'
 import { createRival, EVEN } from '../src/rules/rival.ts'
 import { SPELLS } from '../src/rules/spells.ts'
@@ -23,10 +24,11 @@ test('two computers on a slow, uneven line see the same duel, each from their ow
     const next = random(seed * 7919)
     const books: [string[], string[]] = [bookOf(next), bookOf(next)]
     const delay = 4 + (seed % 9)
+    const powers = seed % 3 ? [powerAt(1 + Math.floor(next() * 30), books[0]), powerAt(1 + Math.floor(next() * 30), books[1])] as const : undefined
     const sides = ([0, 1] as const).map((seat) => {
       const rival = createRival(EVEN, seed * 10 + seat)
       const seen: FightEvent[] = []
-      const step = createLockstep(books, seat, delay)
+      const step = createLockstep(books, seat, delay, powers)
       return { step, seen, read: () => rival(step.fight, 0), post: [] as { at: number; inputs: number[] }[], rate: 0.8 + next() * 0.7 }
     })
     let frames = 0
@@ -43,6 +45,7 @@ test('two computers on a slow, uneven line see the same duel, each from their ow
     }
     const [a, b] = sides
     expect(a.step.fight.outcome).not.toBeNull()
+    if (powers) expect(a.step.fight.fighters.map((f) => f.levels)).toEqual(books.map((book, side) => book.map((id) => powers[side].spells[id] ?? 1)))
     expect(mirror(b.step.fight)).toEqual(a.step.fight)
     expect(b.seen.map(mirrorEvent)).toEqual(a.seen)
   }
@@ -79,4 +82,23 @@ test('two fights that no longer agree are stopped', () => {
   for (let i = 0; i < 90; i++) swap()
   a.fight.fighters[0].health--
   expect(() => { for (let i = 0; i < 70; i++) swap() }).toThrow('differ')
+})
+
+test('getting back up looks the same from both seats', () => {
+  const books: [string[], string[]] = [['ember', 'meteor'], ['fireball', 'stone-wall']]
+  const here = newFight(books), there = newFight([books[1], books[0]])
+  const [a, b] = [createRival(EVEN, 5), createRival(EVEN, 6)]
+  const play = () => {
+    while (here.outcome === null) {
+      const inputs: [Input, Input] = [a(here, 0), b(here, 1)]
+      step(here, inputs)
+      step(there, [inputs[1], inputs[0]])
+    }
+    expect(mirror(there)).toEqual(here)
+  }
+  play()
+  const fallen: Side = here.outcome === 0 ? 1 : 0
+  revive(here, fallen)
+  revive(there, fallen === 0 ? 1 : 0)
+  play()
 })

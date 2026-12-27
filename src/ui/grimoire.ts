@@ -1,10 +1,11 @@
 import '@fontsource-variable/grenze-gotisch'
 import './grimoire.css'
-import { PAGES } from '../rules/fight.ts'
+import { FULL, IDLE, MAX_POINTS, MAX_SPELL_LEVEL, NO_POWER, newFight, PAGES, step, type Power } from '../rules/fight.ts'
+import { levelOf, MAX_LEVEL, pointsLeft, powerOf, upgradeCost, xpFor } from '../rules/growth.ts'
 import { GLYPHS, pathLength, recognise, type Point, type Tier } from '../rules/rune.ts'
 import { RATE, SPELLS, spellOf, type Spell } from '../rules/spells.ts'
 import { saveProgress } from '../save.ts'
-import type { GrimoireBook, Sound } from '../types.ts'
+import type { GrimoireBook, Progress, Sound } from '../types.ts'
 import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
 
 /** Good runes needed to bind a page. The guide fades with each. */
@@ -34,19 +35,92 @@ const heading = (s: Spell) => `
       <span class="sr-only">Woven from ${s.weave.join(' and ')}</span></span></p>
   </header>`
 
-/** Every bar is measured against the largest of its kind, so any two pages can be compared. */
-function facts(s: Spell): string {
+/** A spell's power and its page's rest at a level, asked of the rules themselves so that the two never disagree. */
+export function atLevel(s: Spell, level: number): { power: number; rest: number } {
+  const fight = newFight([[s.id], [s.id]], { powers: [{ ...NO_POWER, spells: { [s.id]: level } }, NO_POWER] })
+  const [me] = fight.fighters
+  me.mana = FULL
+  const events = step(fight, [{ ...IDLE, cast: { page: 0, tier: 'steady' } }, IDLE])
+  const rest = me.ready[0] - fight.tick - s.windup
+  for (;;) {
+    if (me.ward) return { power: me.ward.left, rest }
+    for (const e of events) if (e.type === 'launch') return { power: e.shot.power, rest }
+    events.push(...step(fight, [IDLE, IDLE]))
+  }
+}
+
+const levelIn = (p: Progress, s: Spell) => p.spells[s.id] ?? 1
+const canUpgrade = (p: Progress, id: string) => p.ink >= (upgradeCost(p.spells[id] ?? 1) ?? Infinity)
+
+/** Points to spend or an upgrade within reach: worth a sign wherever the book is opened from. */
+export const growthWaiting = (p: Progress) => (pointsLeft(p) > 0 && Object.values(p.points).some((n) => n < MAX_POINTS)) || p.known.some((id) => canUpgrade(p, id))
+
+/** Every bar is measured against the largest of its kind, so any two pages can be compared. next: also show what one more level changes. */
+function facts(s: Spell, level: number, next = false): string {
   const ward = s.type === 'ward'
   const most = (of: (s: Spell) => number) => Math.max(...SPELLS.filter((o) => (o.type === 'ward') === ward).map(of))
-  const row = (label: string, of: (s: Spell) => number, value: string) =>
-    `<div><dt>${label}</dt><dd><i style="transform:scaleX(${of(s) / most(of)})"></i></dd><dd>${value}</dd></div>`
+  const now = atLevel(s, level)
+  const then = next && level < MAX_SPELL_LEVEL ? atLevel(s, level + 1) : now
+  const row = (label: string, of: (s: Spell) => number, value: string, own = of(s), better = value) =>
+    `<div><dt>${label}</dt><dd><i style="transform:scaleX(${Math.min(1, own / most(of))})"></i></dd><dd>${value}${better === value ? '' : ` <span class="gr-next"><span class="sr-only">next level </span>→ ${better}</span>`}</dd></div>`
+  const hits = (power: number) => (s.count > 1 ? `${s.count} x ${power}` : `${power}`)
   return `<dl class="gr-facts">
-    ${row(ward ? 'Stops' : 'Damage', (o) => o.power * o.count, s.count > 1 ? `${s.count} x ${s.power}` : `${s.power}`)}
+    ${row(ward ? 'Stops' : 'Damage', (o) => o.power * o.count, hits(now.power), now.power * s.count, hits(then.power))}
     ${row('Mana', (o) => o.mana, `${s.mana}`)}
     ${row(ward ? 'Goes up in' : 'Rival can read it', (o) => o.windup, seconds(s.windup))}
     ${row(ward ? 'Stands for' : 'Time in the air', (o) => o.flight, seconds(s.flight))}
-    ${row('Page rests', (o) => o.rest, seconds(s.rest))}
+    ${row('Page rests', (o) => o.rest, seconds(now.rest), now.rest, seconds(then.rest))}
   </dl>`
+}
+
+const pips = (have: number, all: number) => `<span class="gr-pips" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i class="${i < have ? 'gr-sealed' : ''}"></i>`).join('')}</span>`
+
+/** The line under a spell's numbers: its level, and the way to the next one. */
+function upgrade(p: Progress, s: Spell): string {
+  const level = levelIn(p, s)
+  const cost = upgradeCost(level)
+  return `<div class="gr-grow">
+    <p role="status"><b>Level ${level} of ${MAX_SPELL_LEVEL}</b><span>${cost === null ? 'As strong as it gets.' : `You have ${p.ink} ink.`}</span></p>
+    ${cost === null ? '' : p.ink >= cost ? `<button type="button" class="gr-button gr-main" data-do="upgrade">Upgrade · ${cost} ink</button>` : `<p class="gr-short">Costs ${cost} ink.<br>You need ${cost - p.ink} more.</p>`}
+  </div>`
+}
+
+type Attribute = keyof Progress['points']
+
+/** What a mage with this power starts a duel with, in the numbers a player sees. */
+function body(power: Power): Record<Attribute, number> {
+  const [me] = newFight([['ember'], ['ember']], { powers: [power, NO_POWER] }).fighters
+  return { health: me.fullHealth, mana: (me.manaRate * 10 + me.manaExtra) / 10, guard: Math.round((me.fullGuard / FULL) * 100) }
+}
+
+const ATTRIBUTES: { key: Attribute; name: string; now(n: number): string; adds(n: number): string }[] = [
+  { key: 'health', name: 'Health', now: (n) => `${n} health`, adds: (n) => `+${n}` },
+  { key: 'mana', name: 'Mana', now: (n) => `${n} a second`, adds: (n) => `+${n}` },
+  { key: 'guard', name: 'Guard', now: (n) => `${n}% strength`, adds: (n) => `+${n}%` },
+]
+
+/** The first page of the book: the mage who owns it. */
+function magePage(p: Progress): string {
+  const level = levelOf(p.xp)
+  const left = pointsLeft(p)
+  const top = level === MAX_LEVEL
+  const into = p.xp - xpFor(level)
+  const span = top ? 1 : xpFor(level + 1) - xpFor(level)
+  const now = body(powerOf(p)), base = body(NO_POWER)
+  const spent = Object.values(p.points).some((n) => n > 0)
+  return `<header class="gr-head"><h2></h2><p class="gr-type">Level ${level} · ${p.ink} ink</p></header>
+    <div class="gr-mage-body">
+      <div class="gr-xp"><span>${top ? 'Top level.' : `${into} of ${span} experience to level ${level + 1}`}</span>
+        <div role="progressbar" aria-label="Experience" aria-valuemin="0" aria-valuemax="${span}" aria-valuenow="${top ? span : into}"><i style="transform:scaleX(${top ? 1 : into / span})"></i></div></div>
+      <div class="gr-points"><p role="status">${left ? `<b>${left} ${left === 1 ? 'point' : 'points'}</b> to spend` : 'Each level gives a point.'}</p>
+        <button type="button" class="gr-button" data-do="reset" aria-disabled="${!spent}">Start over</button></div>
+      <ul class="gr-attributes">${ATTRIBUTES.map(({ key, name, now: say, adds }) => {
+        const n = p.points[key]
+        const one = body({ ...NO_POWER, [key]: 1 })[key] - base[key]
+        return `<li><div><p><b>${name}</b> ${say(now[key])}</p><p class="gr-each">${n === MAX_POINTS ? 'Full.' : `A point adds ${adds(Math.round(one * 10) / 10).slice(1)}.`}</p>${pips(n, MAX_POINTS)}<span class="sr-only">${n} of ${MAX_POINTS} points</span></div>
+          <button type="button" class="gr-button gr-plus" data-do="point ${key}" aria-label="Add a point to ${name}" aria-disabled="${!left || n === MAX_POINTS}">+</button></li>`
+      }).join('')}</ul>
+    </div>`
 }
 
 /** What these six pages cannot deal with, in one line. */
@@ -244,17 +318,22 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
         const field = createField(sound, () => {})
         let chosen = spellOf(progress.equipped[0])
         let swapping = false
+        let onMage = false
+        const current = () => (onMage ? 'mage' : `spell ${chosen.id}`)
 
         const list = () => fill({
-          left: `<header class="gr-head"><h1>Grimoire</h1><p>${progress.known.length} of ${SPELLS.length} pages</p></header>
+          left: `<header class="gr-head"><div class="gr-titles"><h1>Grimoire</h1><p>${progress.known.length} of ${SPELLS.length} pages</p></div>
+              <button type="button" class="gr-button gr-mark" data-do="mage" aria-current="${onMage}" aria-label="Your mage, level ${levelOf(progress.xp)}${pointsLeft(progress) > 0 ? `, ${pointsLeft(progress)} to spend` : ''}">
+                <b>Your mage</b><span>Level ${levelOf(progress.xp)}</span>${pointsLeft(progress) > 0 ? `<em>${pointsLeft(progress)}</em>` : ''}</button></header>
             <ul class="gr-list">${SPELLS.map((s, i) => {
               if (!progress.known.includes(s.id)) return `<li class="gr-stub" style="--i:${i % 3}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M2 2H38L31 14L43 25L30 37L37 52L24 63L33 78L20 88L24 98H2Z"/></svg><span class="sr-only">A page is missing here</span></li>`
               const place = progress.equipped.indexOf(s.id)
-              return `<li><button type="button" class="gr-cell" data-do="spell ${s.id}" aria-current="${s === chosen}" aria-label="${s.name}, ${typeName(s)}${place < 0 ? '' : `, page ${place + 1} for the next duel`}">
+              return `<li><button type="button" class="gr-cell" data-do="spell ${s.id}" aria-current="${!onMage && s === chosen}" aria-label="${s.name}, ${typeName(s)}${place < 0 ? '' : `, page ${place + 1} for the next duel`}${canUpgrade(progress, s.id) ? ', can be upgraded' : ''}">
+                ${canUpgrade(progress, s.id) ? '<span class="gr-up" aria-hidden="true"></span>' : ''}
                 ${place < 0 ? '' : `<span class="gr-number">${place + 1}</span>`}${rune(s)}<span class="gr-name">${typeMark(s)}${s.name}</span></button></li>`
             }).join('')}</ul>`,
         })
-        const bar = () => fill({ strip: strip(progress.equipped, chosen.id, swapping ? chosen : null) })
+        const bar = () => fill({ strip: strip(progress.equipped, onMage ? null : chosen.id, swapping ? chosen : null) })
         const actions = () => {
           const place = progress.equipped.indexOf(chosen.id)
           const button = (name: string, text: string, off = false, kind = '') => `<button type="button" class="gr-button ${kind}" data-do="${name}"${off ? ' disabled' : ''}>${text}</button>`
@@ -267,18 +346,29 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
         const page = () => {
           fill({
             right: `<button type="button" class="gr-button gr-back" data-do="back">Back</button>${heading(chosen)}
-              <div class="gr-body"><div class="gr-patch"></div><div class="gr-side"><p class="gr-text">${chosen.text}</p>${facts(chosen)}</div></div>
+              <div class="gr-body"><div class="gr-patch"></div><div class="gr-side"><p class="gr-text">${chosen.text}</p><div class="gr-numbers"></div></div></div>
               <div class="gr-actions"></div>`,
           })
           part('patch').append(field.el)
           field.show(chosen, progress.equipped, 1)
+          numbers()
           actions()
+        }
+        const numbers = () => fill({ numbers: facts(chosen, levelIn(progress, chosen), true) + upgrade(progress, chosen) })
+        const mage = () => {
+          fill({ right: `<button type="button" class="gr-button gr-back" data-do="back">Back</button>${magePage(progress)}` })
+          // The name is text, never markup.
+          part('right').querySelector('h2')!.textContent = progress.name || 'Your mage'
         }
         const change = () => {
           saveProgress(progress)
           list()
           bar()
-          actions()
+          if (onMage) mage()
+          else {
+            numbers()
+            actions()
+          }
         }
         const move = (by: number) => {
           const { equipped } = progress
@@ -289,6 +379,7 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
         const choose = (id: string) => {
           chosen = spellOf(id)
           swapping = false
+          onMage = false
           list()
           page()
           bar()
@@ -300,8 +391,36 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
           if (what === 'close') dialog.close()
           else if (what === 'back') {
             dialog.dataset.page = 'left'
-            focus(`spell ${chosen.id}`)
+            focus(current())
           } else if (what === 'spell') choose(which)
+          else if (what === 'mage') {
+            onMage = true
+            swapping = false
+            list()
+            mage()
+            bar()
+            dialog.dataset.page = 'right'
+            // On one page at a time the bookmark is now out of sight.
+            focus(dialog.querySelector<HTMLElement>('.gr-mark')!.offsetWidth ? 'mage' : 'point health')
+          } else if (what === 'point') {
+            const key = which as Attribute
+            if (pointsLeft(progress) > 0 && progress.points[key] < MAX_POINTS) {
+              progress.points[key]++
+              sound.press()
+              change()
+            }
+          } else if (what === 'reset') {
+            progress.points = { health: 0, mana: 0, guard: 0 }
+            change()
+          } else if (what === 'upgrade') {
+            const cost = upgradeCost(levelIn(progress, chosen))
+            if (cost === null || progress.ink < cost) return
+            progress.ink -= cost
+            progress.spells[chosen.id] = levelIn(progress, chosen) + 1
+            sound.press()
+            change()
+            if (!canUpgrade(progress, chosen.id)) focus(current())
+          }
           else if (what === 'slot' && !swapping) choose(progress.equipped[Number(which)])
           else if (what === 'slot') {
             progress.equipped[Number(which)] = chosen.id
@@ -363,7 +482,7 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
           dialog.dataset.stage = 'practise'
           dialog.dataset.page = 'right'
           fill({
-            left: `${heading(spell)}<p class="gr-text">${spell.text}</p>${facts(spell)}`,
+            left: `${heading(spell)}<p class="gr-text">${spell.text}</p>${facts(spell, levelIn(progress, spell))}`,
             right: `<p class="gr-title">Draw ${spell.name}</p><div class="gr-patch"></div><p class="gr-seals" role="status"></p>
               <div class="gr-actions"><button type="button" class="gr-button" data-do="skip">Practise later</button></div>`,
           })
