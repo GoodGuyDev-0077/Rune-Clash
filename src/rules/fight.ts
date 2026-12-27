@@ -39,7 +39,7 @@ export type Fighter = {
   /** The most health this mage can have, and the most guard, in sixtieths. Mana and focus always end at FULL. */
   fullHealth: number
   fullGuard: number
-  /** Mana gained per tick, and in how many of every ten ticks one more. */
+  /** Mana gained per tick, and in how many of every ten ticks one more: one for each point spent. */
   manaRate: number
   manaExtra: number
   /** Spell levels, by page. */
@@ -103,14 +103,16 @@ export const MAX_HEALTH = 100
 export const PAGES = 6
 /** Full mana, guard and focus, in sixtieths. */
 export const FULL = 100 * RATE
-/** Ticks after raising the guard in which it throws strikes back. Shorter with every return in a rally. */
+/** Ticks after raising the guard in which it throws strikes back, without points. See parryTicks. */
 export const PARRY = 13
 /** Sixtieths of a point per tick. */
 export const MANA_RATE = 11
 const THIN_MANA = 7
 const STORM_MANA = 18
-const HEALTH_POINT = 2
-/** Percent of a full guard. */
+const HEALTH_POINT = 1
+/** Percent less rest for every page. Mana alone is worth little to a mage who has no time to spend it. */
+export const MANA_POINT = 2
+/** Percent more of everything a guard does: what it holds, how long it throws strikes back, and how hard. */
 const GUARD_POINT = 3
 /** Percent more power at each spell level: at the last one even the smallest spell gains a point. */
 const LEVEL_POWER = [0, 3, 6, 9, 13]
@@ -131,6 +133,10 @@ const EARLY_CRUMBLE = 25 * RATE
 
 const SIDES = [0, 1] as const
 const percent = (n: number, by: number) => Math.floor((n * by) / 100)
+/** In percent of a guard without points. Always a whole number. */
+const strength = (f: Fighter) => (f.fullGuard * 100) / FULL
+/** Ticks after raising the guard in which this mage throws back a strike that has been returned this often. */
+export const parryTicks = (f: Fighter, rally: number) => Math.max(6, percent(PARRY, strength(f)) - rally * 2)
 
 export function newFight(books: [string[], string[]], { powers = [NO_POWER, NO_POWER], twist = null, start }: Terms = {}): Fight {
   const fighter = (book: string[], power: Power): Fighter => {
@@ -213,7 +219,7 @@ function begin(fight: Fight, side: Side, page: number, tier: Tier, events: Fight
   if (surged) f.focus = 0
   const ticks = surged ? Math.floor(spell.windup / 2) : spell.windup
   f.mana -= spell.mana * RATE
-  f.ready[page] = now + ticks + percent(spell.rest, 100 - LEVEL_REST * (f.levels[page] - 1))
+  f.ready[page] = now + ticks + percent(spell.rest, 100 - LEVEL_REST * (f.levels[page] - 1) - MANA_POINT * f.manaExtra)
   f.casting = { spell: spell.id, tier, surged, from: now, until: now + ticks, left: spell.count }
   if (tier === 'perfect') inspire(f, side, 14, events)
   events.push({ type: 'windup', side, spell, tier, surged, ticks })
@@ -279,13 +285,13 @@ function land(fight: Fight, shot: Shot, events: FightEvent[]): void {
     fight.shots.push({ ...shot, side, from: now, lands: now + way, rally: shot.rally + 1 })
   }
 
-  if (spell.type === 'strike' && f.raised !== null && now - f.raised <= Math.max(6, PARRY - shot.rally * 2)) {
+  if (spell.type === 'strike' && f.raised !== null && now - f.raised <= parryTicks(f, shot.rally)) {
     const back = spell.lane === 'air'
     events.push({ type: 'parry', side, shot, back })
     inspire(f, side, back ? 20 : 45, events)
     f.parried = true // which leaves the guard free to rise again at once
     if (back) {
-      shot.power = percent(shot.power, 115)
+      shot.power = percent(shot.power, 115) + percent(spell.power, strength(f) - 100)
       turnBack()
     }
     return

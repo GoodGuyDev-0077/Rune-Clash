@@ -181,6 +181,18 @@ test('points give health, mana and guard to the mage who has them, and nothing e
   expect(newFight([['ember'], ['ember']], { powers: [NO_POWER, NO_POWER], twist: null })).toEqual(newFight([['ember'], ['ember']]))
 })
 
+test('guard points give more time to throw back, and a harder return; mana points give shorter rests', () => {
+  const lands = arrival('firestorm')
+  const thrown = (early: number, guard: number) => run([['firestorm'], ['ember']], [{ 1: cast() }, hold(lands - early, lands + 1, { guard: true })], 400, undefined, { powers: [NO_POWER, power({ guard })] })
+  expect(thrown(PARRY + 1, 0).find('parry', 1)).toHaveLength(0)
+  expect(thrown(PARRY + 1, 10).find('parry', 1)).toHaveLength(1)
+  expect(thrown(3, 0).find('damage', 0)[0].amount).toBe(17)
+  expect(thrown(3, 10).find('damage', 0)[0].amount).toBeGreaterThan(17)
+  const rested = (mana: number) => run([['meteor'], ['ember']], [{ 1: cast() }, {}], 2, undefined, { powers: [power({ mana }), NO_POWER] }).fight.fighters[0].ready[0]
+  expect(rested(1)).toBeLessThan(rested(0))
+  expect(rested(10)).toBeLessThan(rested(1))
+})
+
 test('healing stops at the full health of the mage at hand', () => {
   const tide = (missing: number) => run([['ember'], ['healing-tide']], [{}, { 1: cast() }], 60, (f) => { f.fighters[1].health -= missing }, { powers: [NO_POWER, power({ health: 10 })] })
   expect(tide(3).fight.fighters[1].health).toBe(tide(0).fight.fighters[1].fullHealth)

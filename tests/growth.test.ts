@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { MAX_POINTS, MAX_SPELL_LEVEL, newFight, step, type Power } from '../src/rules/fight.ts'
+import { MAX_POINTS, MAX_SPELL_LEVEL, newFight, NO_POWER, step, type Power } from '../src/rules/fight.ts'
 import { earn, firstWin, levelOf, MAX_LEVEL, pointsLeft, powerAt, powerOf, revivePrice, upgradeCost, validPower, xpFor } from '../src/rules/growth.ts'
 import { BATTLES, STARTERS } from '../src/rules/ladder.ts'
 import { createRival, EVEN } from '../src/rules/rival.ts'
@@ -84,7 +84,7 @@ test('power from another computer is only accepted when that level can have it',
   for (const spells of [null, [], ['ember'], { nope: 2 }, { ember: 1 }, { ember: 6 }, { ember: 2.5 }, { ember: '2' }, { constructor: 2 }, JSON.parse('{"__proto__":2}')]) expect(validPower({ ...good, spells }, 30)).toBeNull()
 })
 
-test('levels help, but skill still decides', () => {
+test('levels help, but skill still decides, and every attribute is worth the same', () => {
   let state = 7
   const random = () => (state = (state * 48271) % 2147483647) / 2147483647
   const pick = (type: Spell['type'], weight: Spell['weight'], count: number) => {
@@ -98,22 +98,27 @@ test('levels help, but skill still decides', () => {
   }
   let seed = 0
   /** How often the first of two equally skilled mages wins. */
-  const score = (count: number, high: number, low: number) => {
+  const score = (count: number, high: number | Power, low: number) => {
     let wins = 0
     for (let i = 0; i < count; i++) {
       const books: [string[], string[]] = [mixed(), mixed()]
-      const fight = newFight(books, { powers: [powerAt(high, books[0]), powerAt(low, books[1])] })
+      const fight = newFight(books, { powers: [typeof high === 'number' ? powerAt(high, books[0]) : high, powerAt(low, books[1])] })
       const [a, b] = [createRival(EVEN, ++seed), createRival(EVEN, ++seed)]
       while (fight.outcome === null) step(fight, [a(fight, 0), b(fight, 1)])
       wins += fight.outcome === 'draw' ? 0.5 : 1 - fight.outcome
     }
     return wins / count
   }
-  // Measured over at least 2500 duels each: 82 percent for all levels, 61 to 64 for ten. These samples are within about 1.2 points of that.
   const all = score(1000, MAX_LEVEL, 1)
   expect(all).toBeGreaterThan(0.75)
   expect(all).toBeLessThan(0.85)
   const ten = (score(500, 11, 1) + score(500, 20, 10) + score(500, 30, 20)) / 3
   expect(ten).toBeGreaterThan(0.55)
   expect(ten).toBeLessThanOrEqual(0.65)
+  const single = (['health', 'mana', 'guard'] as const).map((key) => score(2500, { ...NO_POWER, [key]: MAX_POINTS }, 1))
+  for (const rate of single) {
+    expect(rate).toBeGreaterThan(0.57)
+    expect(rate).toBeLessThan(0.64)
+  }
+  expect(Math.max(...single) - Math.min(...single)).toBeLessThan(0.04)
 }, 90_000)

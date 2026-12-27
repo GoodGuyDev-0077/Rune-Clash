@@ -1,6 +1,6 @@
 import '@fontsource-variable/grenze-gotisch'
 import './grimoire.css'
-import { FULL, IDLE, MAX_POINTS, MAX_SPELL_LEVEL, NO_POWER, newFight, PAGES, step, type Power } from '../rules/fight.ts'
+import { FULL, IDLE, MANA_POINT, MAX_POINTS, MAX_SPELL_LEVEL, NO_POWER, newFight, PAGES, step, type Power } from '../rules/fight.ts'
 import { levelOf, MAX_LEVEL, pointsLeft, powerOf, upgradeCost, xpFor } from '../rules/growth.ts'
 import { GLYPHS, pathLength, recognise, type Point, type Tier } from '../rules/rune.ts'
 import { RATE, SPELLS, spellOf, type Spell } from '../rules/spells.ts'
@@ -94,9 +94,9 @@ function body(power: Power): Record<Attribute, number> {
 }
 
 const ATTRIBUTES: { key: Attribute; name: string; now(n: number): string; adds(n: number): string }[] = [
-  { key: 'health', name: 'Health', now: (n) => `${n} health`, adds: (n) => `+${n}` },
-  { key: 'mana', name: 'Mana', now: (n) => `${n} a second`, adds: (n) => `+${n}` },
-  { key: 'guard', name: 'Guard', now: (n) => `${n}% strength`, adds: (n) => `+${n}%` },
+  { key: 'health', name: 'Health', now: (n) => `${n} health`, adds: (n) => `${n}` },
+  { key: 'mana', name: 'Mana', now: (n) => `${n} a second`, adds: (n) => `${n}, and pages rest ${MANA_POINT}% less` },
+  { key: 'guard', name: 'Guard', now: (n) => `${n}% strength`, adds: (n) => `${n}%: it holds more, and throws back harder` },
 ]
 
 /** The first page of the book: the mage who owns it. */
@@ -117,7 +117,7 @@ function magePage(p: Progress): string {
       <ul class="gr-attributes">${ATTRIBUTES.map(({ key, name, now: say, adds }) => {
         const n = p.points[key]
         const one = body({ ...NO_POWER, [key]: 1 })[key] - base[key]
-        return `<li><div><p><b>${name}</b> ${say(now[key])}</p><p class="gr-each">${n === MAX_POINTS ? 'Full.' : `A point adds ${adds(Math.round(one * 10) / 10).slice(1)}.`}</p>${pips(n, MAX_POINTS)}<span class="sr-only">${n} of ${MAX_POINTS} points</span></div>
+        return `<li><div><p><b>${name}</b> ${say(now[key])}</p><p class="gr-each">${n === MAX_POINTS ? 'Full.' : `A point adds ${adds(Math.round(one * 10) / 10)}.`}</p>${pips(n, MAX_POINTS)}<span class="sr-only">${n} of ${MAX_POINTS} points</span></div>
           <button type="button" class="gr-button gr-plus" data-do="point ${key}" aria-label="Add a point to ${name}" aria-disabled="${!left || n === MAX_POINTS}">+</button></li>`
       }).join('')}</ul>
     </div>`

@@ -1,6 +1,6 @@
 import '@fontsource-variable/grenze-gotisch'
 import './hud.css'
-import { FULL, PARRY, type Fight, type FightEvent, type Fighter, type Side } from '../rules/fight.ts'
+import { FULL, parryTicks, type Fight, type FightEvent, type Fighter, type Side } from '../rules/fight.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf, type Spell, type SpellType } from '../rules/spells.ts'
 import type { Hud, ScreenPoint } from '../types.ts'
@@ -241,7 +241,7 @@ export function createHud(root: HTMLElement): Hud {
     if (shot) {
       left = Math.max(0, shot.lands - fight.tick - lead)
       const hex = spellOf(shot.spell).type === 'hex'
-      state = hex ? 'on hex' : left <= Math.max(6, PARRY - shot.rally * 2) ? 'on strike now' : 'on strike'
+      state = hex ? 'on hex' : left <= parryTicks(fight.fighters[0], shot.rally) ? 'on strike now' : 'on strike'
     }
     if (state !== blockState) {
       blockState = state
