@@ -239,6 +239,8 @@ export interface Screens {
   /** Both ranked opponents, side by side, for a few seconds. bot: it is the computer, and says so. mage: the look they wear. */
   matched(me: Opponent, them: Opponent & { bot: boolean; mage: string }): Promise<void>
   notice(text: string): Promise<void>
+  /** Waits for an opponent whose model is still on its way, behind their painting if it takes a moment. Rejects as coming does. */
+  arriving(foe: { name: string; mage: string; echo: number | null }, coming: Promise<void>): Promise<void>
   /** The opponents of a story battle introduce themselves, with the special rule if there is one. Resolves with 'back', or '' when the player is ready. */
   versus(battle: Battle, hard: boolean): Promise<string>
   /** The player fell in a story battle and can get back up, once. price: ink it costs, null when they can't pay. ad: can be had for an ad. */

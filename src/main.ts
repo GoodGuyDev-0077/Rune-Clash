@@ -62,8 +62,9 @@ async function start(): Promise<void> {
   const [first] = (BATTLES.at(progress.won) ?? BATTLES[0]).foes
   let parts = 0
   const part = <T>(work: Promise<T>) => work.finally(() => loaded(++parts * 0.18))
+  // The rival is not in the title's picture, so nobody waits for theirs: until it is here, they wear the player's.
   const [stage, player, rival] = await Promise.all([
-    part(createStage(document.querySelector<HTMLCanvasElement>('#view')!)), part(createMage('player')), part(createMage(first.mage)),
+    part(createStage(document.querySelector<HTMLCanvasElement>('#view')!)), part(createMage('player')), part(createMage('player')),
   ])
   const mages: [Mage, Mage] = [player, rival]
   player.root.position.x = PLAYER_X
@@ -134,12 +135,14 @@ async function start(): Promise<void> {
     }
   }
 
+  const summon = (foe: Pick<Foe, 'name' | 'mage' | 'echo'>) => screens.arriving(foe, rival.wear(foe.mage, foe.echo))
+
   /** told: the player has just heard what comes before. 'ladder' only after a win: on to the next one. */
   async function fightStory(battle: Battle, hard: boolean, told: boolean): Promise<Next | 'left'> {
     const fresh = BATTLES.indexOf(battle) === progress.won
     const { before, after } = STORY[battle.id]
     if (!told && !hard) await talk(before, battle.foes[0])
-    await rival.wear(battle.foes[0].mage, battle.foes[0].echo)
+    await summon(battle.foes[0])
     pose('fight')
     if (battle.kind !== 'lesson') { // where a new player learns by playing, at once
       if ((await screens.versus(battle, hard)) === 'back') return 'left'
@@ -170,7 +173,7 @@ async function start(): Promise<void> {
     if (!lines.length) return
     // On a slow line, nobody should turn up after their own words.
     for (const who of new Set(lines.map((l) => l.who))) if (!['', 'you', 'echo', 'page'].includes(who)) fetch(`${import.meta.env.BASE_URL}models/${who}.glb`).catch(() => {})
-    await rival.wear(foe.mage, foe.echo)
+    await summon(foe)
     pose('talk')
     // Whoever speaks steps in front of the camera, alive: only an echo looks like one. Until its own duel the page borrows Vesper.
     await story.talk(lines, (who) => {
@@ -187,7 +190,7 @@ async function start(): Promise<void> {
     let canRise = kind !== 'lesson'
     for (const foe of foes) {
       if (played) {
-        await rival.wear(foe.mage, foe.echo)
+        await summon(foe)
         pose('fight')
       }
       const level = foe.level + (hard ? HARD : 0)
@@ -265,7 +268,7 @@ async function start(): Promise<void> {
     const them: Opponent = line ? { ...line.theirs! } : { name: `${newName()}`, level, rating: me.rating }
     const pages = bot ? packed() : line!.theirs!.book
     const mage = bot ? BATTLES[Math.floor(Math.random() * (BATTLES.length - 1))].foes[0].mage : 'friend'
-    await rival.wear(mage)
+    await summon({ name: them.name, mage, echo: null })
     pose('fight')
     // Whoever leaves in the middle has lost: it is written down before the first blow and corrected after the last.
     const before = progress.rating
@@ -496,6 +499,7 @@ async function start(): Promise<void> {
   await stage.renderer.setAnimationLoop(frame)
   if (new URLSearchParams(location.search).has('stats')) showStats(stage.stats)
   ready()
+  rival.wear(first.mage).catch(() => {}) // it is asked for again when they meet
 
   addEventListener('hashchange', () => { if (codeIn(location.hash.slice(1))) location.reload() })
   let invited = codeIn(location.hash.slice(1)) ?? portal.invited

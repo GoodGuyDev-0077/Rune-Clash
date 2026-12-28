@@ -421,6 +421,15 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     async notice(text) {
       await ask('notice', text, `<div class="mo-words"><p class="mo-line" role="alert">${esc(text)}</p><div class="rc-list">${button('data-choice="ok" data-first', 'Back to the title', 'main')}</div></div>`)
     },
+    async arriving({ name, mage, echo }, coming) {
+      const here = new AbortController()
+      const quick = new Promise<boolean>((resolve) => setTimeout(resolve, 300, false))
+      if (await Promise.race([coming.then(() => true), quick])) return
+      const asked = ask('foe', name, `${painting(mage, echo)}
+        <div class="mo-words"><h1 class="mo-name">${esc(name)}</h1><p role="status" tabindex="-1" data-first>Loading</p></div>`, here.signal)
+      await coming.finally(() => here.abort(''))
+      await asked
+    },
     async versus(battle, hard) {
       battleNow = battle
       const [foe, second] = battle.foes

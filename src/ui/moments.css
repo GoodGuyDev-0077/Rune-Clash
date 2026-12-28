@@ -3,7 +3,7 @@
 .mo-name { font: 700 clamp(60px, 8vw, 104px)/.95 var(--title); text-wrap: balance; }
 /* Everything stands on this edge. */
 .mo-words { position: relative; box-sizing: border-box; width: min(500px, 100%); margin: auto auto 8vh max(6vw, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 14px; animation: rc-light .4s backwards; }
-.mo-words > p { color: var(--dim); text-wrap: pretty; }
+.mo-words > p { color: var(--dim); text-wrap: pretty; outline: none; }
 .mo-words > .mo-line { font-size: 21px; color: var(--light); }
 .mo-words > .rc-list { width: 290px; margin-top: 14px; gap: 6px; outline: none; }
 .mo-words .ui-button { text-align: left; }
