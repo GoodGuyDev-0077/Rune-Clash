@@ -1,0 +1,14 @@
+# One picture, start to finish (plain Python with numpy, opencv, numba and scikit-image; no browser, no Blender)
+
+1. Files: `rig.py` poses the game's models and draws layers (depth, normals, pieces). `ink.py` is pen, brush and gouache. `scenes.py` has the shared pieces and ninth/page/isaura/vesper/corvane/ondine. `scenes2.py` has marrow/quill/pip/bramm. `fast.py`: inner loops, DON'T touch (each change costs a minute of compiling).
+2. Make your own file, e.g. `scenes3.py`: `from scenes import *`, one function per picture `def marrow(s): ... return c`, last line `if __name__ == '__main__': main(globals())`. Don't edit rig/ink/scenes; copy a function if you need it different.
+3. Pose first: `CLAY=1 Z=.4 python scenes3.py marrow wide` (6 s, no strokes) writes `out/marrow-clay.png`.
+4. Then paint: `python scenes3.py marrow wide` (30-60 s; tall likewise) writes `out/marrow.webp` 1920x1080 / `-tall.webp` 1080x1920, already under 225 KB. **Leave Z at .75: that is the approved look**, higher Z gives thin, tidy marks. Run at most two at once.
+5. Order in a scene: `c = np.zeros((H, W, 3), np.float32)`, `heaven(c, s, head, [5-6 colours, far dark to light behind the head])` (the storm of strokes), far things, `blaze(c, path, widths, n, colours)` behind the figure, `dusk(...)` for the dark place for words (left and bottom), the figure with `draw(c, s, mesh, cam, lights, suns, ...)`, small `blaze`, `bits` and `leaves` in front.
+6. `mage(id, stance, at, turn, wind=gust((x, y, z)))`: stance keys are those of src/scene/mage.ts; unnamed ones come from the mage's idle. `m.P[HEAD]`, `m.P[HAND]`, `m.P[CRYSTAL]` are places in the world, `s.see(cam, place)[:2]` gives pixels. Eyes are gone and the upper face is in shadow by itself.
+7. `Camera(eye, at, fov, roll, shift)`: stand low (y .3-.7), fov 50-62, roll 4-6, shift x +.06 to +.1 puts the figure right of centre. Tall gets its own camera.
+8. Lights are coats of colour on solid black, painted in order: rim first (`rim=.8, cut=.2`, the element's bright colour), then the key (`dir=sun, lit=0, cut=.36`). Raise `cut` for more black. Half of the figure should stay black.
+9. The approved look: ink `INK` or a very dark tint of the picture's colour; storm in two or three deep tones; ONE big blaze, `FIRE`-like list of five colours: dark edge, mid, bright, pale, cream, with `rim=` near black; 60 tongues, widths 26-80; small pieces around; small dark figure against something huge.
+10. Stones: `block`, `pile`. Bones and branches: `tube`. Pages: `leaves`. Disc of light: `moon`. Free marks: `strokes(c, [dict(p=curve(points), w=half widths, c=colour, dry=.3, var=.3)])`. Hatching over anything: `hatch(angle field, amount)`; lines alone: `contours(L, tone)`; comb strokes: `feather(...)`; all return lists for `strokes`.
+11. To flip a picture at the end: `return c[:, ::-1].copy()`.
+12. Never: smoothing, gloss, visible eyes, everything lit evenly, pages or drops of equal size, detail in the left third.
