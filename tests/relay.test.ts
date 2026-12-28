@@ -62,6 +62,20 @@ test('wrong codes, forged notices and floods are cut off', async () => {
   for (let i = 0; i < 400; i++) loud.socket.send('x')
   await loud.ended()
 
+  // Someone who stops reading is cut off before what they missed fills the memory.
+  const [deaf, talker] = [dial('PQRST'), dial('PQRST')]
+  await Promise.all([deaf.heard('!here'), talker.heard('!here')])
+  deaf.socket.pause()
+  let cutOff = false
+  void talker.heard('!lost').then(() => { cutOff = true })
+  // Fewer seconds than a heartbeat takes, or that would cut them off instead.
+  for (let second = 0; second < 5 && !cutOff; second++) {
+    for (let i = 0; i < 290; i++) talker.socket.send('x'.repeat(4000))
+    await new Promise((r) => setTimeout(r, 150))
+    seconds(1)
+  }
+  expect(cutOff).toBe(true)
+
   let refused = false
   server.once('upgrade', (_, socket) => { refused = true; socket.destroy() }) // what the relay leaves alone
   await dial('abc').ended()

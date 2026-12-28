@@ -18,6 +18,8 @@ const GAP_PER_SECOND = 25
 const LEVEL = 40
 /** Messages a second. A game sends one per frame. */
 const MAX_RATE = 300
+/** Bytes kept for a player who has stopped reading, before they are cut off. A second of a duel is a few hundred. */
+const MAX_BEHIND = 64 * 1024
 /** Seconds. A phone that fell asleep must not hold its room for long. */
 const HEARTBEAT = 5
 
@@ -98,7 +100,9 @@ export function relay(server: Pick<Server, 'on' | 'address' | 'listenerCount'>):
     socket.on('message', (data, binary) => {
       const text = data.toString()
       if (binary || text[0] === '!' || ++player.sent > MAX_RATE) return socket.terminate()
-      room.find((p) => p !== player)?.socket.send(text)
+      const other = room.find((p) => p !== player)?.socket
+      if (other && other.bufferedAmount > MAX_BEHIND) return other.terminate()
+      other?.send(text)
     })
     socket.on('close', (why) => {
       if (rooms.get(code) === room) rooms.delete(code)

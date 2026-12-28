@@ -108,8 +108,9 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
       })
       return duel!.fight
     },
-    hangUp(): void {
-      end('')
+    /** broken: the duel can't go on, so nobody has won it. */
+    hangUp(broken = false): void {
+      end('', broken ? FAILED : undefined)
     },
   }
 

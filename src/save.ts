@@ -7,7 +7,9 @@ import { MAX_RATING, START_RATING } from './rules/rank.ts'
 import { SPELLS } from './rules/spells.ts'
 import type { Progress } from './types.ts'
 
-const KEY = 'runeclash.progress'
+const KEY = 'runeclash.save'
+/** Where games before the story kept theirs, which don't know version 2 and would write over it. */
+const OLD_KEY = 'runeclash.progress'
 const VERSION = 2
 
 const FIRST = ['Alder', 'Ansel', 'Briar', 'Cedric', 'Clover', 'Corin', 'Dahlia', 'Edda', 'Elowen', 'Fennel', 'Finch', 'Flora', 'Garnet', 'Gideon', 'Hazel', 'Hester',
@@ -43,7 +45,7 @@ function converted(beaten: unknown) {
 export function loadProgress(): Progress {
   let raw: Record<string, any> | null = null
   try {
-    raw = JSON.parse(portal.store.getItem(KEY) ?? 'null')
+    raw = JSON.parse(portal.store.getItem(KEY) ?? portal.store.getItem(OLD_KEY) ?? 'null')
   } catch {} // blocked or broken storage: start fresh
   if (raw?.version === 1) raw = { known: raw.known, equipped: raw.equipped, ...converted(raw.beaten) }
   else if (raw?.version !== VERSION) raw = {}

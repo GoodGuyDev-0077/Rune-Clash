@@ -16,13 +16,27 @@ const saved = (data: object, version = 2) => (kept = JSON.stringify({ version, .
 
 beforeEach(() => {
   kept = null
-  vi.stubGlobal('localStorage', { getItem: () => kept, setItem: (_: string, value: string) => (kept = value) })
+  vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'runeclash.save' ? kept : null), setItem: (_: string, value: string) => (kept = value) })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 test('a new player has the starters, all equipped, and a name', () => {
   expect(loadProgress()).toEqual(FRESH)
   expect(validName(loadProgress().name)).not.toBeNull()
+})
+
+test('a save from the old place is moved, and an old game that is still open cannot spoil the new one', () => {
+  const places = new Map([['runeclash.progress', JSON.stringify({ version: 1, known: ['meteor'], equipped: ['meteor'], beaten: 2 })]])
+  vi.stubGlobal('localStorage', { getItem: (key: string) => places.get(key) ?? null, setItem: (key: string, value: string) => places.set(key, value) })
+  const progress = loadProgress()
+  expect(progress).toMatchObject({ equipped: ['meteor'], won: 9 })
+  saveProgress(progress)
+  places.set('runeclash.progress', JSON.stringify({ version: 1, known: [], equipped: [], beaten: 0 }))
+  expect(loadProgress()).toEqual(progress)
+  // The first days of version 2 were kept in the old place too.
+  places.set('runeclash.progress', JSON.stringify({ version: 2, ...progress, won: 11 }))
+  places.delete('runeclash.save')
+  expect(loadProgress()).toEqual({ ...progress, won: 11 })
 })
 
 test('progress comes back as it was saved', () => {
