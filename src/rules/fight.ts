@@ -114,8 +114,8 @@ const HEALTH_POINT = 1
 export const MANA_POINT = 2
 /** Percent more of everything a guard does: what it holds, how long it throws strikes back, and how hard. */
 const GUARD_POINT = 3
-/** Percent more power at each spell level: at the last one even the smallest spell gains a point. */
-const LEVEL_POWER = [0, 3, 6, 9, 13]
+/** Percent more power at each spell level. More than this, and ten levels decide too much: see tests/growth.test.ts. */
+const LEVEL_POWER = [0, 2, 5, 8, 11]
 /** Percent less rest for each spell level above the first. */
 const LEVEL_REST = 2
 const HEAL = 8

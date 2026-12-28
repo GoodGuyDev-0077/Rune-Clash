@@ -199,7 +199,7 @@ test('healing stops at the full health of the mage at hand', () => {
   expect(tide(3).find('heal', 1)[0].amount).toBe(3)
 })
 
-test('a spell of a higher level hits harder and rests less, every spell gains, and others stay as they are', () => {
+test('every spell level rests less, the last one hits harder too, and other spells stay as they are', () => {
   const at = (id: string, level: number) => {
     const { find, fight } = run([[id, 'firestorm'], ['maelstrom']], [{ 1: cast() }, {}], 400, undefined, { powers: [power({ spells: level > 1 ? { [id]: level } : {} }), NO_POWER] })
     return { power: find('launch', 0)[0]?.shot.power ?? find('ward', 0).length, ready: fight.fighters[0].ready[0] }
@@ -209,7 +209,9 @@ test('a spell of a higher level hits harder and rests less, every spell gains, a
     for (let i = 1; i < 5; i++) expect(levels[i].ready, id).toBeLessThan(levels[i - 1].ready)
     if (type !== 'ward') {
       expect(levels[0].power).toBe(spellOf(id).power)
-      expect(levels[4].power, id).toBeGreaterThan(levels[0].power)
+      // The two smallest only rest less: a whole point would be a quarter of their power.
+      if (spellOf(id).power > 4) expect(levels[4].power, id).toBeGreaterThan(levels[0].power)
+      else expect(levels[4].power, id).toBe(levels[0].power)
     }
   }
   const other = run([['ember', 'firestorm'], ['ember']], [{ 1: cast(1) }, {}], 400, undefined, { powers: [power({ spells: { ember: 5 } }), NO_POWER] })
