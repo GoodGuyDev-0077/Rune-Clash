@@ -1,6 +1,8 @@
 # How Render runs the game, in two parts:
-# The relay passes on the moves of online duels. On the free plan it sleeps after 15 quiet minutes and takes about a minute
-# to wake. Players see a loading screen meanwhile (lobby in src/ui/screens.ts).
+# The relay passes on the moves of online duels, decides ranked ones, and keeps the accounts. On the free plan it sleeps after
+# 15 quiet minutes and takes about a minute to wake. Players see a loading screen meanwhile (lobby in src/ui/screens.ts).
+# Its memory is a Postgres database elsewhere: set DATABASE_URL by hand in the dashboard, because Render deletes its own free
+# databases after 30 days. Without it only friends' duels work.
 # The game itself is a static site. It never sleeps, so playing against the rivals never waits.
 services:
   - type: web
@@ -14,9 +16,17 @@ services:
     buildFilter: # a restart cuts off running duels, so only for changes that matter to it
       paths:
         - server/**
+        - src/rules/** # the relay runs ranked duels again, by the same rules as the game
+        - src/friend.ts
+        - src/progress.ts
         - package.json
         - package-lock.json
         - .node-version
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ADMIN_KEY # opens the admin page at /admin/. Render makes it up: look it up in the dashboard
+        generateValue: true
 
   - type: web
     name: runeclash

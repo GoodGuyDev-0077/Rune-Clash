@@ -18,6 +18,8 @@ function ownSite(): Portal {
     open: async () => {},
     store: browser,
     name: null,
+    passwords: true,
+    token: async () => null,
     invited: null,
     invite: () => null,
     ads: false,
@@ -42,7 +44,11 @@ type SDK = {
     inviteLink(params: { code: string }): string
     getInviteParam(name: string): string | null
   }
-  user: { isUserAccountAvailable: boolean; getUser(): Promise<{ username: string } | null> }
+  user: {
+    isUserAccountAvailable: boolean
+    getUser(): Promise<{ username: string } | null>
+    getUserToken(options: { signingKeyType: 'IN_GAME_AUTH' }): Promise<string>
+  }
 }
 declare global { interface Window { CrazyGames?: { SDK: SDK } } }
 
@@ -101,6 +107,21 @@ function crazyGames(): Portal {
       setItem: (key, value) => (sdk?.data ?? browser).setItem(key, value),
     },
     get name() { return name },
+    passwords: false,
+    async token() {
+      if (!sdk) throw new Error('No SDK')
+      if (!sdk.user.isUserAccountAvailable) return null
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const limit = new Promise<never>((_, no) => { timer = setTimeout(no, PATIENCE, new Error('No token in time')) })
+      try {
+        return await Promise.race([sdk.user.getUserToken({ signingKeyType: 'IN_GAME_AUTH' }), limit])
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === 'userNotAuthenticated') return null
+        throw error
+      } finally {
+        clearTimeout(timer)
+      }
+    },
     get invited() { return invited },
     invite: (code) => attempt((s) => s.game.inviteLink({ code })),
     get ads() { return ads },

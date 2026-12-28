@@ -18,7 +18,7 @@ function fakeSdk(over: Record<string, unknown> = {}) {
       inviteLink: (p: { code: string }) => `https://crazygames.example/?code=${p.code}`,
       getInviteParam: (_name: string): string | null => 'ABCDE',
     },
-    user: { isUserAccountAvailable: true, getUser: async () => ({ username: 'Quill' }) },
+    user: { isUserAccountAvailable: true, getUser: async () => ({ username: 'Quill' }), getUserToken: vi.fn(async (_key: object) => 'a.token') },
     ...over,
   }
 }
@@ -57,6 +57,7 @@ describe('own site', () => {
     portal.playing(true)
     expect(local.get('a')).toBe('1')
     expect([portal.ads, portal.name, portal.invited, portal.invite('ABCDE'), await portal.reward()]).toEqual([false, null, null, null, false])
+    expect([portal.passwords, await portal.token()]).toEqual([true, null])
     expect(sdk.init).not.toHaveBeenCalled()
     expect(sdk.game.gameplayStart).not.toHaveBeenCalled()
   })
@@ -70,6 +71,23 @@ describe('crazygames', () => {
     expect(local.size).toBe(0)
     expect([portal.ads, portal.name, portal.invited]).toEqual([true, 'Quill', 'ABCDE'])
     expect(portal.invite('FGHJK')).toContain('code=FGHJK')
+  })
+
+  it('asks for a fresh token every time, and knows nobody from a portal that can\u2019t say', async () => {
+    const { portal, sdk } = await open()
+    expect(portal.passwords).toBe(false)
+    expect([await portal.token(), await portal.token()]).toEqual(['a.token', 'a.token'])
+    expect(sdk.user.getUserToken).toHaveBeenLastCalledWith({ signingKeyType: 'IN_GAME_AUTH' })
+    sdk.user.getUserToken.mockRejectedValueOnce({ code: 'userNotAuthenticated' })
+    expect(await portal.token()).toBe(null)
+    sdk.user.getUserToken.mockRejectedValueOnce({ code: 'unexpectedError' })
+    await expect(portal.token()).rejects.toBeTruthy()
+    vi.useFakeTimers()
+    sdk.user.getUserToken.mockReturnValueOnce(new Promise(() => {}))
+    const hanging = expect(portal.token()).rejects.toThrow('in time')
+    await vi.advanceTimersByTimeAsync(4000)
+    await hanging
+    await expect((await load(undefined)).token()).rejects.toThrow()
   })
 
   it('rewards only a finished ad, and is silent while it runs', async () => {

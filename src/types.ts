@@ -277,6 +277,10 @@ export interface Portal {
   store: Pick<Storage, 'getItem' | 'setItem'>
   /** The player's name there. null: they have none, or are a guest. */
   readonly name: string | null
+  /** A player may sign in with a name and password here. A portal with accounts of its own wants those used. */
+  readonly passwords: boolean
+  /** A fresh token of the player signed in at the portal. null: nobody is. Rejects when the portal can't say. */
+  token(): Promise<string | null>
   /** The code of the duel they were invited to, from the portal's own link. */
   readonly invited: string | null
   /** The portal's own link to a duel. null: use the address of the page. */

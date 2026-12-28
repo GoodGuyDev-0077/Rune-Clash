@@ -50,7 +50,7 @@ export type Session = { token: string; me: Me }
   POST   /api/signup       SignUpAsk           → { me: Me; recovery: string }   the guest gets a name and a password
   POST   /api/login        LogInAsk            → Session
   POST   /api/recover      RecoverAsk          → Session & { recovery: string }   a new password, and a new code
-  POST   /api/portal       PortalAsk           → Session   CrazyGames vouches for them
+  POST   /api/portal       PortalAsk           → Session   CrazyGames vouches for them. A guest's token may come along: a new account is then made of that guest
   POST   /api/logout                           → {}
   GET    /api/me                               → Me        clears notice
   PUT    /api/me/progress  SaveAsk             → { rev: number }, or 'behind'

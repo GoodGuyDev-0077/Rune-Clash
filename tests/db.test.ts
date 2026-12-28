@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'vitest'
-import { openLocal } from '../server/db.ts'
+import { testDb } from './arena.ts'
 
-const db = openLocal()
+const db = testDb()
 afterAll(() => db.close())
 
 test('numbers, days, JSON and lists come back as such', async () => {

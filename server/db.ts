@@ -19,6 +19,7 @@ create table if not exists players (
   password text,                            -- scrypt, with its salt
   recovery text,                            -- sha256 of the code
   portal_id text unique,                    -- crazygames:<their id>
+  portal_name text,                         -- their name there when they last came. Only a new one replaces name, or an admin's change would not last
   site text not null default 'site',
   progress jsonb not null,                  -- the save. Its name and rating are only copies: the columns count
   rev integer not null default 1,
@@ -99,7 +100,8 @@ export function open(url: string): Db {
   pg.types.setTypeParser(NUMERIC, Number)
   pg.types.setTypeParser(DATE, String)
   // Idle lines are dropped soon, so that a database that sleeps when nobody asks can sleep.
-  const pool = new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000, statement_timeout: 15_000 })
+  // The time limit is kept here and not by the server: a pooler like Neon's refuses to pass that setting on.
+  const pool = new pg.Pool({ connectionString: url.replace('sslmode=require', 'sslmode=verify-full'), max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000, query_timeout: 15_000 })
   pool.on('error', (error) => console.error('database:', error.message)) // an idle line broke: the pool opens another
   const ready = once(() => pool.query(SCHEMA))
   return {
