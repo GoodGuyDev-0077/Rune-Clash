@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import type { Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
+import type { Ranked } from './ranked.ts'
 
 const ROOM = /^\/duel\/([A-HJ-NP-Z2-9]{5})$/
 const MAX_ROOMS = 1000
@@ -33,7 +34,7 @@ type Seeker = Player & { build: string; rating: number; level: number; since: nu
  * Notices from the relay itself start with "!": open, here 0, here 1, full, match CODE, and once the other is gone, left
  * when they hung up or lost when their line broke.
  */
-export function relay(server: Pick<Server, 'on' | 'address' | 'listenerCount'>): { close(): void } {
+export function relay(server: Pick<Server, 'on' | 'address' | 'listenerCount'>, _ladder?: Ranked): { close(): void; online(): { rooms: number; waiting: number } } {
   const rooms = new Map<string, Player[]>()
   const waiting = new Set<Seeker>()
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 })
@@ -143,6 +144,7 @@ export function relay(server: Pick<Server, 'on' | 'address' | 'listenerCount'>):
   }, 1000)
   beat.unref()
   return {
+    online: () => ({ rooms: rooms.size, waiting: waiting.size }),
     close() {
       clearInterval(beat)
       for (const client of sockets.clients) client.terminate()

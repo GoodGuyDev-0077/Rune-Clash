@@ -1,15 +1,14 @@
-import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
-import type { Server } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { defineConfig } from 'vite'
-import { relay } from './server/relay.ts'
+import { app } from './server/app.ts'
+import { rulesHash } from './server/build.ts'
+import { openLocal } from './server/db.ts'
 
-/** A hash of what decides a fight, so that every build of the same rules can duel. Line endings differ between computers. */
-function rulesHash(): string {
-  const rules = readdirSync(new URL('./src/rules/', import.meta.url)).filter((f) => f.endsWith('.ts')).sort().map((f) => `rules/${f}`)
-  const hash = createHash('sha256')
-  for (const file of [...rules, 'friend.ts']) hash.update(file).update(readFileSync(new URL(`./src/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n'))
-  return hash.digest('hex').slice(0, 12)
+/** The whole server next to the game, with a database of its own that lives in node_modules. The admin page's key is "admin". */
+function arena(server: Server): (request: IncomingMessage, response: ServerResponse, next: () => void) => void {
+  const { handle, listen } = app(openLocal('node_modules/.arena'), { adminKey: 'admin' })
+  listen(server)
+  return handle
 }
 
 export default defineConfig(({ mode }) => {
@@ -21,13 +20,13 @@ export default defineConfig(({ mode }) => {
   return {
     // CrazyGames serves the game from a folder of its own.
     base: crazy ? './' : '/',
-    build: { outDir: crazy ? 'dist-crazygames' : 'dist' },
+    build: { outDir: crazy ? 'dist-crazygames' : 'dist', rollupOptions: { input: crazy ? ['index.html'] : ['index.html', 'admin/index.html'] } },
     // Two players must run the same rules: src/friend.ts compares this.
     define: { __BUILD__: JSON.stringify(rulesHash()) },
     plugins: [{
-      name: 'duel-relay',
-      configureServer: ({ httpServer }) => { if (httpServer) relay(httpServer as Server) },
-      configurePreviewServer: ({ httpServer }) => { relay(httpServer as Server) },
+      name: 'arena',
+      configureServer: ({ httpServer, middlewares }) => { if (httpServer) middlewares.use(arena(httpServer as Server)) },
+      configurePreviewServer: ({ httpServer, middlewares }) => { middlewares.use(arena(httpServer as Server)) },
     }, crazy && {
       name: 'crazygames-page',
       // Their SDK instead of our visitor counter.

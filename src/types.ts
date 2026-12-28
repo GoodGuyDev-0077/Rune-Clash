@@ -4,6 +4,7 @@ import type { Fight, FightEvent } from './rules/fight.ts'
 import type { Battle } from './rules/ladder.ts'
 import type { Tier } from './rules/rune.ts'
 import type { Spell } from './rules/spells.ts'
+import type { Board, BotDuel, DuelReport, Me, Rated } from './wire.ts'
 
 // World units are metres, y is up. The player (side 0) stands at PLAYER_X facing +x, the rival (side 1) at RIVAL_X facing -x.
 export const PLAYER_X = -4
@@ -214,19 +215,21 @@ export type Report = {
   /** All experience before and after, for the bar and the level up. */
   xp: { before: number; after: number }
   rating: { before: number; after: number } | null
+  /** Something more to know, under the rank: why the duel didn't count, for instance. */
+  note?: string
   /** An ad for double ink: resolves with true once it was watched to the end. A number: seconds until the next offer. null: no offers here. */
   double: (() => Promise<boolean>) | number | null
 }
 
 /** What was chosen on the title screen or on the chapter map. */
-export type Choice = { battle: Battle; hard: boolean } | 'map' | 'ranked' | 'friend'
+export type Choice = { battle: Battle; hard: boolean } | 'map' | 'ranked' | 'friend' | 'board' | 'account'
 
 export interface Screens {
   settings: Settings
   /** True while a dialog is open over a duel. The fight stands still. */
   readonly paused: boolean
   /** Title, grimoire and settings. gift: the daily gift waits, and resolves with the ink it gave, 0 if the ad failed. */
-  menu(progress: Progress, gift: (() => Promise<number>) | null): Promise<Choice>
+  menu(progress: Progress, gift: (() => Promise<number>) | null, account: Account): Promise<Choice>
   /**
    * Shows the invitation until the friend is there, and a loading screen with tips while the relay doesn't answer.
    * Resolves with 'back', the code of another duel to join, or '' when they are there.
@@ -234,8 +237,11 @@ export interface Screens {
   lobby(friend: Friend, code: string, invited: boolean, pages: string[]): Promise<string>
   /** Both show their pages and get ready. Resolves with 'back', or '' when the duel begins or the line is over. */
   meet(friend: Friend, progress: Progress): Promise<string>
-  /** Looking for a ranked opponent. found aborts when the search is over. Resolves with 'back' when the player gives up, or ''. */
-  search(progress: Progress, seconds: number, found: AbortSignal): Promise<string>
+  /**
+   * Looking for a ranked opponent. found aborts when the search is over. Resolves with 'back' when the player gives up, or ''.
+   * awake: the server answers, and the seconds begin. Until then it says that the arena is waking.
+   */
+  search(progress: Progress, seconds: number, found: AbortSignal, awake: Promise<unknown>): Promise<string>
   /** Both ranked opponents, side by side, for a few seconds. bot: it is the computer, and says so. mage: the look they wear. */
   matched(me: Opponent, them: Opponent & { bot: boolean; mage: string }): Promise<void>
   notice(text: string): Promise<void>
@@ -285,6 +291,45 @@ export interface Portal {
   readonly muted: boolean
   /** Called when muted changes. */
   changed(): void
+}
+
+/** src/account.ts: the player's account on the server. The game plays on without it. What the player presses can throw: an Error with a sentence for them. */
+export interface Account {
+  /** null: no account yet, or the server hasn't answered. */
+  readonly me: Me | null
+  /** Once, after portal.open(). Signs back in, in the background, and from then on keeps the server's save and progress the same. progress is changed in place. */
+  open(progress: Progress): void
+  /** Called when me has changed, or progress was replaced by a newer save. */
+  changed(): void
+  /** true once the server answers with accounts, false after that many seconds. */
+  reach(seconds: number): Promise<boolean>
+  /** The guest gets a name and a password. Resolves with the recovery code, to be shown once. */
+  signUp(name: string, password: string): Promise<string>
+  /** What was played here as a guest is replaced by the account's own save. */
+  logIn(name: string, password: string): Promise<void>
+  /** A new password. Resolves with a new recovery code, to be shown once. */
+  recover(name: string, code: string, password: string): Promise<string>
+  /** This browser starts over as a new player. */
+  logOut(): Promise<void>
+  /** Everything on the server is deleted for good. password: null for a guest. */
+  remove(password: string | null): Promise<void>
+  board(): Promise<Board>
+  /** For the statistics. Kept until the server has it. */
+  report(duel: Omit<DuelReport, 'key' | 'at'>): void
+  /** To stand in the ranked line, with everything saved first. null: the server can't be reached. Throws when banned. */
+  ticket(): Promise<string | null>
+  /** Nobody came: a bot that counts. null: the server can't be reached. */
+  bot(): Promise<BotDuel | null>
+  /** Sends the moves of a duel with a bot. Kept and sent again later when the server can't be reached: null then. */
+  finish(id: number, moves: number[]): Promise<Rated | null>
+  /** The server has told over the duel's own line how it went. */
+  rated(result: Rated): void
+}
+
+/** src/ui/account.ts. Both resolve when the player goes back. */
+export interface AccountScreens {
+  board(): Promise<void>
+  account(): Promise<void>
 }
 
 export interface GrimoireBook {

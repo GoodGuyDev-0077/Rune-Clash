@@ -12,13 +12,18 @@
     "test": "vitest run --testTimeout=30000"
   },
   "dependencies": {
+    "jose": "^6.3.1",
+    "obscenity": "^0.4.6",
+    "pg": "^8.23.1",
     "three": "^0.188.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/grenze-gotisch": "^5.3.1",
     "@fontsource/alegreya-sans": "^6.0.1",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.188.0",
     "@types/ws": "^8.18.2",
     "typescript": "^7.1.2",
