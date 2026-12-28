@@ -9,7 +9,7 @@ import type { Tier } from '../src/rules/rune.ts'
 
 // Others save files while this page is being photographed: don't let that reload it.
 import.meta.hot?.on('vite:beforeFullReload', (payload) => { payload.path = '/none.html' })
-const [stage, player, rival] = await Promise.all([createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage('rival')])
+const [stage, player, rival] = await Promise.all([createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage('vesper')])
 const mages: [Mage, Mage] = [player, rival]
 mages.forEach((mage, i) => {
   mage.root.position.x = i ? RIVAL_X : PLAYER_X

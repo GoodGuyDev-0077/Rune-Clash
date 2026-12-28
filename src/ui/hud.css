@@ -1,214 +1,145 @@
-#hud, .fatal {
-  --ink: #0c0820;
-  --brass: #e8b04a;
-  --bone: #f2e6cf;
-  --ember: #ff7a2e;
-  --display: 'Grenze Gotisch Variable', 'Palatino Linotype', Georgia, serif;
-}
-#hud { pointer-events: none; font-family: var(--display); color: var(--bone); user-select: none; -webkit-user-select: none; }
+/* A duel in few parts: thin lines, plain words, and clean shapes for what must be answered. What changes every frame only moves or fades. */
+#hud { pointer-events: none; font-family: var(--text); color: var(--light); user-select: none; -webkit-user-select: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+.fight, .word, .pops, .shout { --strike: #ff6a35; --ward: #62d4ff; --hex: #b88aff; text-shadow: 0 1px 4px rgb(8 6 15 / .75); }
 .fight[hidden], .fight [hidden] { display: none; }
+.fight svg { overflow: visible; }
+/* Each on a layer of its own, or every step of a line would paint its whole surroundings again: that cost 7 ms a frame. */
+.line i, .page i, .tell, .block, .closing { will-change: transform; }
 
-.plaque { position: absolute; top: max(8px, env(safe-area-inset-top)); width: min(340px, 38vw); line-height: 1; }
-.plaque.side0 { left: max(10px, env(safe-area-inset-left)); }
-.plaque.side1 { right: max(10px, env(safe-area-inset-right)); }
-.row, .slim, .status { display: flex; align-items: center; gap: 7px; }
-.side1 .row, .side1 .slim, .side1 .status { flex-direction: row-reverse; }
-.name { font-size: 22px; font-weight: 800; white-space: nowrap; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-.health { position: relative; flex: 1; height: 26px; background: var(--ink); border: 2px solid var(--brass); outline: 3px solid var(--ink); overflow: hidden; }
-.health i { position: absolute; inset: 0; transform-origin: left; }
-.side1 .health i, .side1 .slim i { transform-origin: right; }
-.health .ghost { background: var(--bone); }
-.health .fill { background: linear-gradient(#ff8a4a 0 38%, #c93a2c 38%); }
-.side1 .health .fill { background: linear-gradient(#4fd0e8 0 38%, #1d7f9c 38%); }
-.hp { position: absolute; inset: 0; padding: 0 8px; font-size: 22px; font-weight: 900; line-height: 22px; text-align: left; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-.side1 .hp { text-align: right; }
-.hp::after { content: '/' attr(data-full); font-size: .68em; font-weight: 800; }
-.low .health { border-color: var(--bone); border-style: dashed; }
-.slim { margin-top: 6px; width: 78%; }
-.side1 .slim { margin-left: auto; }
-.slim .mark { width: 14px; height: 14px; flex: none; overflow: visible; stroke: var(--ink); stroke-width: 9; paint-order: stroke; }
-.slim > span { flex: 1; height: 8px; background: var(--ink); border: 2px solid var(--ink); outline: 1px solid #8a5a1c; overflow: hidden; }
-.slim i { display: block; height: 100%; transform-origin: left; }
-.mana { fill: #3aa8ff; }
-.mana i { background: #3aa8ff; }
-.focus { fill: var(--brass); }
-.focus > span { height: 5px; }
-.focus i { background: var(--brass); }
-.focus.full > span { outline: 2px solid var(--bone); }
-.focus.full i { background: var(--bone); }
-.focus.full .mark { fill: var(--bone); transform: scale(1.5); }
-.guard { fill: var(--bone); }
-.guard i { background: var(--bone); }
-.status { margin-top: 5px; gap: 5px; font-size: 17px; font-weight: 800; }
-.status span { padding: 1px 7px 3px; background: var(--ink); border: 2px solid; }
-.status .burn { color: #ff9a4e; }
-.status .jinx { color: #c9bbff; border-style: dashed; }
+/* ---- both mages ---- */
+.plaque { position: absolute; top: max(20px, env(safe-area-inset-top)); width: min(360px, 32vw); }
+.plaque.side0 { left: max(28px, env(safe-area-inset-left)); }
+.plaque.side1 { right: max(28px, env(safe-area-inset-right)); }
+.who { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; font: 500 17px/20px var(--text); white-space: nowrap; }
+.side1 .who { flex-direction: row-reverse; }
+.name { overflow: hidden; text-overflow: ellipsis; }
+/* What lingers on them, under the lines. */
+.line + .who { margin: 7px 0 0; }
+.burn { color: #ff9a4e; }
+.jinx { color: #cbaaff; }
+/* Focus: a small diamond that fills, and turns gold when the next big spell surges. */
+.focus { flex: none; width: 9px; height: 9px; margin: 0 3px; rotate: 45deg; box-shadow: 0 0 0 1px var(--dim); }
+.focus i { display: block; height: 100%; background: var(--dim); }
+.focus.full { box-shadow: 0 0 0 1px var(--gold); }
+.focus.full i { background: var(--gold); }
 
-/* The six pages. Players draw over them, so nothing here takes the pointer. */
-.book { display: flex; gap: 6px; }
-.book.mine { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); }
-.book.theirs { justify-content: flex-end; gap: 4px; margin-top: 5px; }
-.page { position: relative; isolation: isolate; width: 66px; height: 78px; color: var(--bone); }
-.page .face { position: absolute; inset: 0; background: #2a2146; border: 3px solid var(--ink); box-shadow: inset 0 0 0 2px var(--brass), inset 0 7px 0 #54447f; clip-path: polygon(18% 0, 82% 0, 100% 14%, 100% 100%, 0 100%, 0 14%); }
-.rune { position: absolute; inset: 16% 12% 22%; width: 76%; height: 62%; fill: none; stroke: var(--bone); stroke-width: 90; stroke-linecap: round; stroke-linejoin: round; }
-.rune.solid { fill: var(--bone); stroke: none; }
-.page .type { position: absolute; top: -7px; left: -6px; width: 24px; height: 24px; fill: var(--bone); stroke: var(--ink); stroke-width: 10; paint-order: stroke; z-index: 2; }
-.page .stripe { position: absolute; inset: auto 5px 6px; height: 7px; border: 2px solid var(--ink); }
-.page.grand .face { box-shadow: inset 0 0 0 4px var(--brass), inset 0 9px 0 #54447f; }
-.shade { position: absolute; inset: 3px; background: #0c0820d9; border-bottom: 2px solid var(--bone); transform: scaleY(0); transform-origin: bottom; }
-.count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 900; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-.cost { position: absolute; right: -4px; top: -7px; z-index: 2; min-width: 1.2em; padding: 0 3px 2px; background: #10639f; border: 2px solid var(--ink); border-radius: 50%; font-size: 16px; font-weight: 900; line-height: 1.15; text-align: center; }
-.page kbd { position: absolute; left: 50%; bottom: -8px; z-index: 2; translate: -50% 0; padding: 0 6px 2px; background: var(--brass); color: var(--ink); border: 2px solid var(--ink); font: 900 14px/1.05 var(--display); }
-.page.ready { transform: translateY(-3px); }
-.page.poor { opacity: .5; }
-.page.poor .cost { background: var(--ink); color: #ff9a8a; border: 2px dashed #ff9a8a; }
-.page.wound { transform: translateY(-14px) scale(1.1); }
-.page.wound .face { box-shadow: inset 0 0 0 5px #ffd773, inset 0 9px 0 #fff0b8; }
+.line { position: relative; height: 3px; margin-top: 5px; background: rgb(8 6 15 / .55); transition: opacity .3s; }
+.line i { position: absolute; inset: 0; transform-origin: left; }
+.side1 .line i { transform-origin: right; }
+.line.whole { opacity: 0; }
+.health { height: 8px; margin: 0; }
+.health .fill { background: var(--light); }
+/* What was just lost stays for a moment. */
+.health .ghost, .low .health .fill { background: var(--bad); }
+.low .health .ghost { background: var(--light); }
+.mana i { background: #4fb0ff; }
+.guard { width: 50%; }
+.side1 .guard { margin-left: auto; }
+.guard i { background: var(--light); }
+
+/* ---- the player's spells ---- */
+/* Players draw over them, so nothing here takes the pointer. */
+.book { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); translate: -50% 0; display: grid; grid-template-columns: repeat(6, 108px); }
+.page { position: relative; display: grid; justify-items: center; gap: 3px; padding-bottom: 7px; font: 500 16px/20px var(--text); white-space: nowrap; opacity: .5; transition: opacity .2s; }
+.page.ready, .page.wound { opacity: 1; }
+.page.wound { color: var(--gold); }
+.rune { width: 26px; height: 26px; fill: none; stroke-width: 100; stroke-linecap: round; stroke-linejoin: round; }
+.page i { position: absolute; bottom: 0; left: 18%; width: 64%; height: 2px; background: var(--light); transform: scaleX(0); transform-origin: left; }
 .page.no { animation: no .25s; }
 @keyframes no { 25% { translate: -6px 0; } 60% { translate: 5px 0; } }
-.theirs .page { width: 34px; height: 40px; }
-.theirs .page .face { border-width: 2px; box-shadow: inset 0 0 0 1px var(--brass); }
-.theirs .type { width: 15px; height: 15px; top: -4px; left: -4px; }
-.theirs .stripe { inset: auto 3px 3px; height: 4px; border-width: 1px; }
-.theirs .shade { inset: 2px; }
-.theirs .count { font-size: 14px; }
-.theirs .page.ready { transform: none; }
-.theirs .page.resting, .theirs .page.poor { opacity: .55; }
-.resting .rune, .resting .stripe { opacity: .3; }
-.theirs .page.wound { transform: translateY(5px) scale(1.2); }
-.page .tier { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; padding: 1px 8px 3px; background: var(--ink); font-size: 18px; font-weight: 900; line-height: 1; white-space: nowrap; animation: rise .9s forwards; }
-.tier.perfect { color: #ffd773; border: 2px solid #ffd773; }
-.tier.fizzle { color: #c3bed0; border: 2px dashed #8d889b; }
-@keyframes rise { 0% { opacity: 0; transform: translateY(10px) scale(1.4); } 15%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-8px); } }
 
-/* What the rival is winding up. The point is the badge's centre. */
-.tell { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; --c: #ff7a2e; }
-.tell.on { display: block; }
-.tell.ward { --c: #7fe3ff; }
-.tell.hex { --c: #c9a2ff; }
-.badge, .veil, .danger { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; display: none; overflow: visible; }
-.tell.strike .badge.strike, .tell.ward .badge.ward, .tell.hex .badge.hex, .tell.veiled .veil { display: block; }
-.badge svg, .veil svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.badge .plate { fill: var(--ink); stroke: var(--c); stroke-width: 8; }
-.badge .closing { fill: none; stroke: var(--c); stroke-width: 5; }
-.badge .glyph { inset: 18px; width: 36px; height: 36px; fill: var(--bone); }
-.danger { left: -62px; top: -62px; width: 124px; height: 124px; fill: #ff3d2e; stroke: var(--ink); stroke-width: 4; }
-.tell.grand .danger { display: block; animation: spin 2.4s linear infinite; }
-.tell.grand .badge { scale: 1.2; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.tell p { position: absolute; left: 0; translate: -50% 0; margin: 0; display: flex; gap: 3px; white-space: nowrap; line-height: 1; }
-.tell .weave { top: -66px; }
-.tell.grand .weave { top: -84px; }
-.weave i { display: grid; place-items: center; width: 24px; height: 24px; background: var(--ink); border: 2px solid currentColor; rotate: 45deg; margin-inline: 4px; }
-.weave .element { width: 17px; height: 17px; fill: currentColor; rotate: -45deg; }
-.tell .what { top: 44px; padding: 1px 10px 4px; background: var(--ink); border-bottom: 3px solid var(--c); font-size: 23px; font-weight: 900; }
-.tell.grand .what { top: 56px; font-size: 28px; color: #ffd0c4; }
+/* ---- what the rival is winding up ---- */
+/* The point is the sign's centre. */
+.tell, .block { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
+.tell { --size: 84px; --c: var(--strike); }
+.tell.ward { --c: var(--ward); }
+.tell.hex { --c: var(--hex); }
+.tell.grand { --size: 112px; }
+.tell.on, .block.on { display: block; }
+.badge, .aim { position: absolute; width: var(--size); height: var(--size); left: calc(var(--size) / -2); top: calc(var(--size) / -2); display: none; }
+.tell.strike .badge.strike, .tell.ward .badge.ward, .tell.hex .badge.hex, .block.strike .aim.ward, .block.hex .aim.hex { display: block; }
+.badge svg, .aim svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.badge .plate { fill: var(--c); }
+.badge .glyph { inset: 28%; width: 44%; height: 44%; fill: var(--night); }
+.closing { fill: none; stroke: var(--c); stroke-width: 4; }
+.tell p { position: absolute; z-index: 1; top: calc(var(--size) * .64); left: 0; translate: -50% 0; margin: 0; display: flex; align-items: center; gap: 7px; font: 700 21px/1.2 var(--text); white-space: nowrap; }
+.weave { display: flex; gap: 3px; }
+.weave svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+.veil { display: none; position: absolute; translate: -50% -50%; font: 700 40px/1 var(--text); }
+.tell.veiled .veil { display: block; }
 .tell.veiled p { display: none; }
-.veil { left: -20px; top: -20px; width: 40px; height: 40px; }
-.veil .plate { fill: var(--ink); stroke: #b9a8ff; stroke-width: 7; stroke-dasharray: 14 9; }
-.veil b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; color: #b9a8ff; }
 
-/* When to raise the guard: the ring meets the target as the spell lands. */
-.block { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; --c: var(--bone); }
-.block.on { display: block; }
-.block svg { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; overflow: visible; }
-.block .target { fill: #0c0820b0; stroke: var(--c); stroke-width: 7; }
-.block .closing { fill: none; stroke: var(--c); stroke-width: 4; }
-.block .glyph { left: -17px; top: -17px; width: 34px; height: 34px; fill: var(--c); display: none; }
-.block.strike .glyph.strike, .block.hex .glyph.hex { display: block; }
-.block .chevrons { display: none; left: -52px; top: -52px; width: 104px; height: 104px; fill: #ffd23e; stroke: var(--ink); stroke-width: 4; paint-order: stroke; }
-.block.now { --c: #ffd23e; }
-.block.now .chevrons { display: block; }
-.block.now .target { fill: #6b4a00e0; stroke-width: 12; }
-.block.hex { --c: #c9a2ff; }
-.block.hex .target, .block.hex .closing { stroke-dasharray: 16 11; }
-.block p { position: absolute; top: 36px; left: 0; translate: -50% 0; margin: 0; font-size: 19px; font-weight: 800; white-space: nowrap; color: var(--c); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+/* ---- when to raise the guard ---- */
+/* The ring meets the shield as the spell lands. */
+.block { --size: 76px; --c: var(--light); }
+.block.now { --c: var(--gold); }
+.block.hex { --c: var(--hex); }
+.aim .target { fill: rgb(8 6 15 / .45); stroke: var(--c); stroke-width: 4; }
+.block.now .target { fill: var(--c); }
+.block p { position: absolute; bottom: calc(var(--size) * .62); left: 0; translate: -50% 0; margin: 0; font: 700 24px/1 var(--text); white-space: nowrap; color: var(--c); }
 
-/* Small words at the edges: the middle belongs to the drawing. */
-.word { position: absolute; top: 34%; font-size: 30px; font-weight: 900; line-height: 1; white-space: nowrap; }
-.word.side0 { left: max(14px, env(safe-area-inset-left)); }
-.word.side1 { right: max(14px, env(safe-area-inset-right)); }
-.word.middle { top: 17%; left: 50%; translate: -50% 0; }
-.word span { display: block; animation: word 1s cubic-bezier(.2, 1.5, .4, 1) both; }
-.word em { font-style: normal; }
-.word span, .word em { -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
-.word small { font-size: .75em; }
-.word em.parry { display: inline-block; font-size: 1.4em; color: #ffd773; }
-.word em.hit, .word em.broken { color: #ff8a70; }
-.word em.burn { color: #ff9a4e; }
-.word em.jinx, .word em.drain { color: #c9bbff; }
-.word em.refused { font-size: .8em; color: #c3bed0; }
-@keyframes word { 0% { opacity: 0; transform: scale(1.7); } 18%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
-
-/* Red at the edges when the player is hurt. Only shown by its animation. */
-.edge { position: absolute; inset: 0; opacity: 0; will-change: opacity, transform; background: radial-gradient(closest-side, #ff2a1a00 62%, #ff2a1a70 86%, #d3100ae0) 50% / 116% 116%; }
+/* ---- words and numbers ---- */
+/* The middle belongs to the drawing. */
+.word { position: absolute; top: 30%; font: 700 28px/1.2 var(--text); white-space: nowrap; }
+.word.side0 { left: max(28px, env(safe-area-inset-left)); }
+.word.side1 { right: max(28px, env(safe-area-inset-right)); }
+.word.drawn { top: auto; bottom: 106px; left: 50%; translate: -50% 0; }
+.word span, .shout span, .pop b { animation: brief 1s ease-out both; }
+.word span { display: block; }
+.good { color: var(--gold); }
+.bad { color: var(--bad); }
+@keyframes brief { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; } }
 
 .pops { position: absolute; inset: 0; overflow: hidden; }
 .pop { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.pop b { position: absolute; translate: -50% -50%; white-space: nowrap; font-weight: 900; line-height: 1; color: #fff3dc; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; animation: pop .8s cubic-bezier(.2, 1.5, .4, 1) both; }
-.pop.chip b { color: #d8d3e6; }
-.pop.heavy b { color: #ffc23e; -webkit-text-stroke-width: 10px; animation-name: slam; }
-.pop.burn b { color: #ff9a4e; }
-.pop.crumble b { color: #c9b9a4; }
+.pop b { position: absolute; translate: -50% -50%; font-weight: 700; line-height: 1; animation-duration: .8s; }
 .pop.heal b { color: #9dffb8; }
-@keyframes slam { 0% { opacity: 0; transform: scale(3) rotate(-9deg); } 14% { opacity: 1; transform: scale(.86) rotate(3deg); } 26%, 74% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-26px); } }
-@keyframes pop { 0% { opacity: 0; transform: scale(2); } 20%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); } }
 
-.stalled { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-size: 30px; font-weight: 800; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
-.shout { position: absolute; top: 30%; left: 0; right: 0; text-align: center; font-size: clamp(64px, 17vmin, 140px); font-weight: 900; line-height: 1; color: #ffd773; }
-.shout span { display: inline-block; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; animation: shout .7s cubic-bezier(.2, 1.5, .4, 1) both; }
-@keyframes shout { 0% { opacity: 0; transform: scale(2); } 25%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.85); } }
+/* Red at the edges when the player is hurt. Only shown by its animation. */
+.edge { position: absolute; inset: 0; opacity: 0; will-change: opacity, transform; background: radial-gradient(closest-side, #c4001000 62%, #c400104d 84%, #a80012c0) 50% / 116% 116%; }
+.stalled { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font: 500 20px/1.2 var(--text); }
+.shout { position: absolute; top: 28%; left: 0; right: 0; text-align: center; font: 700 clamp(96px, 24vmin, 220px)/1 var(--title); }
+.shout span { animation-duration: .7s; }
 
-.fatal { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: var(--ink); color: var(--bone); font: 20px/1.5 Georgia, serif; overflow: auto; }
-.fatal > div { max-width: 30em; padding: 28px 32px; border: 3px solid var(--brass); outline: 3px solid var(--brass); outline-offset: 5px; background: #2a2146; text-align: center; }
-.fatal h1 { margin: 0; font: 800 40px/1.1 var(--display); }
-.fatal button { min-height: 48px; padding: 6px 32px; border: 3px solid var(--ink); background: var(--brass); color: var(--ink); font: 800 24px var(--display); cursor: pointer; }
-.fatal button:hover { background: #ffd773; }
-.fatal button:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
+.fatal { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; overflow: auto; background: var(--night); }
+.fatal .ui-panel { max-width: 27em; }
+.fatal h1 { margin: 0; font: 700 40px/1.1 var(--title); }
 
-/* Phone held upright: the pages sit above the guard button's corner. */
+/* Phone held upright: two rows of spells, above the guard button's corner. */
 @media (max-aspect-ratio: 1/1) {
-  .plaque { width: calc(50vw - 9px); }
-  .plaque.side0 { left: 6px; }
-  .plaque.side1 { right: 6px; }
-  .name { font-size: 17px; }
-  .health { height: 22px; }
-  .hp { font-size: 19px; line-height: 18px; padding: 0 4px; }
-  .book.mine { bottom: calc(104px + env(safe-area-inset-bottom)); gap: 5px; }
-  .page { width: min(56px, calc(16.66vw - 8px)); height: 68px; }
-  .theirs { gap: 2px; }
-  .theirs .page { width: min(28px, calc(8.33vw - 4px)); height: 34px; }
-  .word { font-size: 24px; top: 50%; }
+  .plaque { width: calc(50vw - 26px); top: max(14px, env(safe-area-inset-top)); }
+  .plaque.side0, .word.side0 { left: 16px; }
+  .plaque.side1, .word.side1 { right: 16px; }
+  .who { font-size: 16px; gap: 7px; margin-bottom: 5px; }
+  .health { height: 7px; }
+  .book { width: calc(100% - 24px); grid-template-columns: repeat(3, 1fr); row-gap: 12px; bottom: calc(118px + env(safe-area-inset-bottom)); }
+  .page { grid-template-columns: auto auto; place-content: center; align-items: center; gap: 6px; }
+  .page:nth-child(3n + 1) { justify-content: start; }
+  .page:nth-child(3n) { justify-content: end; }
+  .rune { width: 20px; height: 20px; }
+  .page i { left: 0; width: 100%; }
+  .tell { --size: 74px; }
+  .tell.grand { --size: 94px; }
+  .block { --size: 66px; }
+  .word { top: 42%; font-size: 24px; }
+  .word.drawn { bottom: calc(206px + env(safe-area-inset-bottom)); }
 }
 /* Phone on its side: everything shrinks, and the guard button's corners stay free. */
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .plaque { width: min(290px, 36vw); top: max(5px, env(safe-area-inset-top)); }
-  .name { font-size: 18px; }
-  .health { height: 20px; }
-  .hp { font-size: 18px; line-height: 16px; }
-  .slim { margin-top: 4px; }
-  .status { font-size: 14px; margin-top: 3px; }
-  .theirs .page { width: 28px; height: 32px; }
-  .theirs { margin-top: 3px; }
-  .book.mine { bottom: max(10px, env(safe-area-inset-bottom)); }
-  .page { width: 52px; height: 60px; }
-  .cost { font-size: 13px; }
-  .badge { scale: .8; }
-  .tell.grand .badge { scale: .95; }
-  .danger { left: -50px; top: -50px; width: 100px; height: 100px; }
-  .tell .weave { top: -54px; }
-  .tell.grand .weave { top: -68px; }
-  .tell .what { top: 34px; font-size: 19px; }
-  .tell.grand .what { top: 44px; font-size: 22px; }
-  .word { font-size: 23px; top: 44%; }
-  .block svg:not(.chevrons) { scale: .85; }
+  .plaque { top: max(12px, env(safe-area-inset-top)); width: 31vw; }
+  .who { font-size: 16px; margin-bottom: 5px; }
+  .health { height: 7px; }
+  .book { bottom: max(12px, env(safe-area-inset-bottom)); grid-template-columns: repeat(6, min(98px, calc((100vw - 2 * max(118px, env(safe-area-inset-left) + 106px, env(safe-area-inset-right) + 106px)) / 6))); }
+  .rune { width: 22px; height: 22px; }
+  .page { gap: 1px; padding-bottom: 5px; font-size: 15px; }
+  .tell { --size: 66px; }
+  .tell.grand { --size: 84px; }
+  .tell p { font-size: 18px; }
+  .block { --size: 58px; }
+  .word { top: 26%; font-size: 23px; }
+  .word.drawn { bottom: 70px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .page.no, .tell .danger, .word span, .pop b, .shout span, .page .tier { animation-timing-function: linear !important; }
-  .tell .danger, .page.no { animation: none !important; }
-  .word span, .shout span, .page .tier, .pop b { animation-name: fade !important; }
-  .health i { transition: none !important; }
-}
-@keyframes fade { 0% { opacity: 0; } 10%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (min-width: 1700px) and (min-height: 900px) { .plaque, .book { zoom: 1.35; } .tell { --size: 116px; } .tell.grand { --size: 150px; } .tell p { font-size: 28px; } .block { --size: 104px; } .word { font-size: 38px; } .word.drawn { bottom: 146px; } }
+@media (prefers-reduced-motion: reduce) { .page.no { animation: none; } .line i { transition: none !important; } }

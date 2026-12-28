@@ -128,8 +128,8 @@ export interface Vfx {
 export type ScreenPoint = { x: number; y: number }
 
 export interface Hud {
-  /** Start showing a duel. names are the player's and the rival's. veiled: the mark over the rival's head only says that something is coming, not what. */
-  open(names: [string, string], veiled?: boolean): void
+  /** Start showing a duel. names are the player's and the rival's. veiled: the mark over the rival's head only says that something is coming, not what. rival: the look of the other mage; the player always looks like 'player'. */
+  open(names: [string, string], veiled?: boolean, rival?: { mage: string; echo: number | null }): void
   close(): void
   /**
    * Called every frame. Everything on screen follows from the fight itself: health, mana, guard, focus, both books and which

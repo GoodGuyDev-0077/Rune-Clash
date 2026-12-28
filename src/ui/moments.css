@@ -1,0 +1,133 @@
+/* The moments around a duel: who is next, how it ended, and the dialogs. Words on one edge, on the live scene. */
+.rc-foe, .rc-pair, .rc-fell, .rc-end, .rc-notice { padding: 0; font: 500 18px/1.4 var(--text); color: var(--light); }
+.mo-name { font: 700 clamp(60px, 8vw, 104px)/.95 var(--title); text-wrap: balance; }
+/* Everything stands on this edge. */
+.mo-words { position: relative; box-sizing: border-box; width: min(500px, 100%); margin: auto auto 8vh max(6vw, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 14px; animation: rc-light .4s backwards; }
+.mo-words > p { color: var(--dim); text-wrap: pretty; }
+.mo-words > .mo-line { font-size: 21px; color: var(--light); }
+.mo-words > .rc-list { width: 290px; margin-top: 14px; gap: 6px; outline: none; }
+.mo-words .ui-button { text-align: left; }
+.mo-new { color: var(--gold); }
+
+/* ---- before the duel: a painting ---- */
+.mo-paint { position: absolute; inset: 0; isolation: isolate; }
+.mo-paint.echo img { filter: grayscale(1) brightness(.72); }
+.mo-paint.echo::after { content: ''; position: absolute; inset: 0; background: var(--echo); mix-blend-mode: color; }
+.rc-foe .mo-words { width: min(760px, 100%); }
+:is(.rc-foe, .rc-pair) :is(p, .quiet) { color: var(--light); text-shadow: 0 1px 6px var(--night); }
+.mo-pair { position: absolute; inset: auto max(6vw, env(safe-area-inset-right)) 9vh max(6vw, env(safe-area-inset-left)); display: grid; grid-template-columns: 1fr 90px 1fr; align-items: center; gap: 34px; outline: none; animation: rc-light .4s backwards; }
+.mo-pair .mo-name { font-size: clamp(38px, 5.4vw, 72px); overflow-wrap: anywhere; }
+.mo-pair p { margin-top: 10px; color: var(--dim); }
+.mo-pair hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--light); }
+.mo-pair div:last-child { text-align: right; }
+
+/* ---- after it: the live scene, darker where the words are ---- */
+.rc-end { overflow-y: auto; background: linear-gradient(to right, rgb(8 6 15 / .85), rgb(8 6 15 / .5) 38%, transparent 66%); }
+.rc-win { background: linear-gradient(to left, rgb(8 6 15 / .8), rgb(8 6 15 / .5) 36%, transparent 62%); }
+.rc-end .mo-words { width: min(400px, 100%); margin-block: auto; padding-block: 16px; }
+/* The winner stands on the left. */
+.rc-win .mo-words { margin-inline: auto max(7vw, env(safe-area-inset-right)); }
+.rc-end .mo-words > .rc-list { width: 100%; }
+.rc-win .mo-name { color: var(--gold); }
+.mo-gains { display: flex; flex-direction: column; gap: 8px; }
+.mo-gains p { display: flex; justify-content: space-between; gap: 20px; }
+.mo-gains p span:last-child { text-align: right; }
+.mo-gains b { font-variant-numeric: tabular-nums; }
+.mo-note:empty { display: none; }
+.rc-fell { background: rgb(8 6 15 / .72); }
+.rc-fell .mo-words { margin-block: auto; }
+.rc-notice { background: var(--veil); }
+.rc-notice .mo-words { margin-block: auto; }
+
+/* ---- dialogs ---- */
+.rc-dialog { width: min(var(--w, 340px), 100vw - 24px); max-width: none; max-height: calc(100% - 24px); padding: 0; border: 0; background: none; pointer-events: auto; color: var(--light); font: 500 18px/1.4 var(--text); }
+.rc-dialog[open] { display: flex; animation: rc-light .15s; }
+.rc-dialog::backdrop { background: var(--veil); }
+.rc-settings { --w: 540px; }
+.rc-help { --w: 720px; }
+.rc-slab { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rc-slab header { display: flex; align-items: center; justify-content: space-between; min-height: 46px; margin-bottom: 8px; }
+.rc-slab h2 { font: 700 26px/1.2 var(--text); }
+.rc-close { flex: none; width: 46px; height: 46px; margin-right: -12px; color: var(--dim); }
+.rc-close svg { width: 22px; height: 22px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2; }
+.rc-close:is(:hover, :focus-visible) { color: var(--light); }
+:is(.rc-close, .rc-body):focus-visible { box-shadow: inset 0 0 0 2px var(--light); }
+.rc-body { min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-color: var(--dim) transparent; outline: none; }
+.rc-dialog .rc-list { gap: 4px; }
+.rc-dialog .ui-button { text-align: left; }
+.rc-dialog .ui-button.main:focus-visible { box-shadow: none; } /* the list would cut it off, and gold says it already */
+.rc-leave p { margin-bottom: 14px; color: var(--dim); }
+.mo-rows { margin: 0; }
+.mo-rows div { display: grid; grid-template-columns: 210px 1fr; gap: 4px 24px; padding: 10px 0; }
+.mo-rows dt { font-weight: 700; }
+.mo-rows dd { margin: 0; color: var(--dim); text-wrap: pretty; }
+
+/* Settings: what it is on the left, how it is on the right. */
+.mo-row { position: relative; display: grid; grid-template-columns: 1fr minmax(0, 250px) 40px; align-items: center; min-height: 50px; min-width: 0; margin: 0; padding: 0; border: 0; cursor: pointer; }
+.mo-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.mo-row input[type='range'] { appearance: none; width: 100%; height: 48px; margin: 0; background: none; outline: none; cursor: pointer; }
+.mo-row input::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--light) var(--at), var(--line) 0); }
+.mo-row input::-moz-range-track { height: 3px; background: linear-gradient(90deg, var(--light) var(--at), var(--line) 0); }
+.mo-row input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%; background: var(--light); }
+.mo-row input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--light); }
+.mo-row input:focus-visible::-webkit-slider-thumb { background: var(--gold); box-shadow: 0 0 0 4px var(--line); }
+.mo-row input:focus-visible::-moz-range-thumb { background: var(--gold); box-shadow: 0 0 0 4px var(--line); }
+.mo-choice { display: flex; }
+.mo-choice legend { float: left; flex: 1; padding: 0; } /* a floating legend takes its place in the row */
+.mo-choice label { position: relative; }
+.mo-choice span { display: grid; place-items: center; min-width: 44px; min-height: 48px; box-sizing: border-box; padding: 0 9px; color: var(--dim); }
+.mo-choice label:last-child span { padding-right: 0; }
+.mo-choice input, .mo-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mo-choice input:hover + span { color: var(--light); }
+.mo-choice input:checked + span { color: var(--gold); font-weight: 700; }
+.mo-choice input:focus-visible + span { box-shadow: inset 0 -2px var(--light); }
+.mo-switch { grid-template-columns: 1fr auto; }
+.mo-switch b { font-weight: 500; }
+.mo-switch input:checked + b { color: var(--gold); font-weight: 700; }
+.mo-switch:has(:focus-visible) { box-shadow: inset 0 -2px var(--light); }
+.rc-dialog .mo-credits { margin-top: 14px; font-size: 15px; line-height: 1.3; color: var(--dim); }
+
+/* ---- in the duel ---- */
+/* Between the two mages' bars, or just below them when the phone is upright. */
+.rc-pause-button { position: absolute; top: max(8px, env(safe-area-inset-top)); left: calc(50% - 24px); width: 48px; height: 48px; opacity: .7; }
+.rc-pause-button[hidden] { display: none; }
+.rc-pause-button svg { width: 48px; height: 48px; display: block; fill: none; stroke: var(--light); stroke-width: 4; }
+.rc-pause-button:is(:hover, :focus-visible) { opacity: 1; }
+.rc-pause-button:focus-visible { box-shadow: inset 0 0 0 2px var(--light); }
+
+/* ---- upright ---- */
+@media (max-aspect-ratio: 4/5) {
+  .rc-screen .mo-words { width: auto; margin: auto 20px max(20px, env(safe-area-inset-bottom)); }
+  .rc-screen .mo-words > .rc-list { width: 100%; }
+  .mo-name { font-size: clamp(56px, 17vw, 104px); }
+  .mo-pair { inset: auto 20px max(28px, env(safe-area-inset-bottom)); grid-template-columns: 1fr; gap: 18px; }
+  .mo-pair hr { width: 90px; }
+  .mo-pair div:last-child { text-align: left; }
+  .rc-end { background: linear-gradient(to top, rgb(8 6 15 / .92) 34%, transparent 70%); }
+  .mo-rows div { grid-template-columns: 1fr; }
+  .rc-slab.ui-panel { padding: 14px 20px 20px; }
+  .mo-row { grid-template-columns: 76px 1fr 36px; }
+  .mo-choice span { padding-inline: 6px; font-size: 16px; }
+  .mo-switch { grid-template-columns: 1fr auto; }
+}
+@media (max-width: 600px) and (orientation: portrait) { .rc-pause-button { top: calc(max(8px, env(safe-area-inset-top)) + 136px); left: auto; right: 6px; } }
+/* ---- low screens: lying phones, and the small frames of portals ---- */
+@media (max-height: 560px) {
+  .mo-name { font-size: 56px; }
+  .mo-pair .mo-name { font-size: 40px; }
+  .mo-words { gap: 7px; margin-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .mo-words > .mo-line { font-size: 18px; }
+  .mo-words > .rc-list { margin-top: 5px; gap: 4px; }
+  :is(.rc-foe, .rc-fell) .mo-words { width: auto; margin-right: 20px; }
+  .rc-screen:is(.rc-foe, .rc-fell) .mo-words > .rc-list { width: auto; flex-direction: row; }
+  .rc-foe .main { min-width: 150px; }
+  .rc-end .mo-words { width: min(350px, 100%); padding-block: 8px; }
+  .rc-win { background: linear-gradient(to left, rgb(8 6 15 / .85) 44%, transparent 66%); }
+  .mo-gains { gap: 3px; font-size: 16px; }
+  .rc-end .ui-button { min-height: 44px; padding-block: 4px; font-size: 17px; }
+  .rc-slab.ui-panel { padding: 8px 24px 14px; }
+  .rc-slab header { margin-bottom: 0; }
+  .mo-rows div { padding: 6px 0; }
+  .rc-pause-button { top: max(5px, env(safe-area-inset-top)); }
+}
+@media (prefers-reduced-motion: reduce) { .rc-dialog { animation: none !important; } }

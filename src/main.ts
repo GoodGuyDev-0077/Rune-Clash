@@ -1,3 +1,7 @@
+import '@fontsource/alegreya-sans/latin-500.css'
+import '@fontsource/alegreya-sans/latin-700.css'
+import '@fontsource/alegreya-sans/latin-800.css'
+import './ui/theme.css' // before the screens, which build on it
 import { Timer } from 'three/webgpu'
 import { createSound } from './audio.ts'
 import { callFriend, codeIn, findOpponent, newCode, wakeRelay, type Friend } from './friend.ts'
@@ -46,6 +50,9 @@ declare global {
 const count = (...events: string[]) => { for (const path of events) window.goatcounter?.count?.({ path, event: true }) }
 const today = () => new Date().toLocaleDateString('sv') // 2026-12-31, in local time
 
+/** How far the loading screen's bar has come, 0-1. index.html draws it. */
+const loaded = (part: number) => document.querySelector<HTMLElement>('#boot')?.style.setProperty('--done', String(part))
+
 async function start(): Promise<void> {
   wakeRelay()
   const root = document.querySelector<HTMLElement>('#hud')!
@@ -53,8 +60,10 @@ async function start(): Promise<void> {
   const progress = loadProgress()
   saveProgress(progress) // or a new player would get another name on every visit
   const [first] = (BATTLES.at(progress.won) ?? BATTLES[0]).foes
+  let parts = 0
+  const part = <T>(work: Promise<T>) => work.finally(() => loaded(++parts * 0.18))
   const [stage, player, rival] = await Promise.all([
-    createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage(first.mage),
+    part(createStage(document.querySelector<HTMLCanvasElement>('#view')!)), part(createMage('player')), part(createMage(first.mage)),
   ])
   const mages: [Mage, Mage] = [player, rival]
   player.root.position.x = PLAYER_X
@@ -188,7 +197,7 @@ async function start(): Promise<void> {
       const lesson = kind === 'lesson' ? story.lesson() : null
       const advance = local(fight, style, lesson?.see)
       for (;;) {
-        played = await play(foe.name, advance, facts, { veiled: twist === 'veiled' })
+        played = await play(foe.name, advance, facts, { veiled: twist === 'veiled', rival: foe })
         if (played?.outcome !== 'lose' || !canRise) break
         canRise = false
         const price = revivePrice(level)
@@ -272,7 +281,7 @@ async function start(): Promise<void> {
     if (line) {
       clock.shared = true
       let news = ''
-      const callOff = (why: string) => { news = why; line.hangUp() }
+      const callOff = (why: string) => { news = why; line.hangUp(true) }
       // Behind another tab the game stands still, and the opponent would wait for nothing.
       let away: ReturnType<typeof setTimeout>
       const hidden = () => {
@@ -281,13 +290,14 @@ async function start(): Promise<void> {
       }
       let gone = false
       document.addEventListener('visibilitychange', hidden)
+      hidden() // they may have been away since before the match was found
       const slow = setTimeout(callOff, SILENT * 1000, 'Your opponent didn’t get ready, so this duel doesn’t count.')
       line.show({ ...hand(), ready: true })
       await until(line, () => line.duel !== null)
       clearTimeout(slow)
       const begun = line.duel !== null
       silent = () => callOff('Your opponent stopped answering, so this duel doesn’t count.')
-      played = begun ? await play(them.name, (read, show) => line.advance(clock.realDt * RATE, read, show), facts, { ranked: true }) : null
+      played = begun ? await play(them.name, (read, show) => line.advance(clock.realDt * RATE, read, show), facts, { ranked: true, rival: { mage, echo: null } }) : null
       silent = null
       document.removeEventListener('visibilitychange', hidden)
       clearTimeout(away!)
@@ -308,7 +318,7 @@ async function start(): Promise<void> {
       }
     } else {
       const fight = newFight([progress.equipped, pages], { powers: [powerOf(progress), powerAt(level, pages)] })
-      played = await play(them.name, local(fight, styleAt(skillAt(before))), facts, { ranked: true })
+      played = await play(them.name, local(fight, styleAt(skillAt(before))), facts, { ranked: true, rival: { mage, echo: null } })
     }
     if (!played) return 'left'
     settle(played.outcome)
@@ -377,11 +387,11 @@ async function start(): Promise<void> {
   }
 
   /** From the countdown to the last blow. advance runs the ticks that are due. facts are added to. null: someone left. */
-  async function play(name: string, advance: Advance, facts: Facts, { veiled = false, ranked = false } = {}): Promise<Played | null> {
+  async function play(name: string, advance: Advance, facts: Facts, { veiled = false, ranked = false, rival = { mage: 'friend', echo: null } as { mage: string; echo: number | null } } = {}): Promise<Played | null> {
     let left = false
     let cast: Input['cast'] = null
 
-    hud.open(['You', name], veiled)
+    hud.open(['You', name], veiled, rival)
     screens.inDuel(true, () => { left = true }, friend !== null, ranked)
     sound.music('duel')
     for (const [i, word] of ['3', '2', '1'].entries()) {
@@ -480,7 +490,9 @@ async function start(): Promise<void> {
     return GIFT
   } : null)
 
+  loaded(0.95) // the bar glides there while the graphics chip gets ready
   await stage.warm()
+  loaded(1)
   await stage.renderer.setAnimationLoop(frame)
   if (new URLSearchParams(location.search).has('stats')) showStats(stage.stats)
   ready()

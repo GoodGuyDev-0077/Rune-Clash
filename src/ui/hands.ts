@@ -1,3 +1,4 @@
+// The player's hands: runes drawn as glowing ink, the guard button, and the keyboard.
 import './hands.css'
 import { GLYPHS, pathLength, recognise, type Point, type Tier } from '../rules/rune.ts'
 import type { Element, Spell, Weight } from '../rules/spells.ts'
@@ -29,6 +30,8 @@ const INK: Record<Element, Ink> = {
 
 /** A botched rune keeps its colour but loses its fire. */
 const DULL = Object.fromEntries(Object.entries(INK).map(([e, ink]) => [e, { ...ink, edge: SMOKE.edge, core: SMOKE.core, glow: SMOKE.glow }])) as Record<Element, Ink>
+/** One for each element of a spell: double weaves are one colour. */
+const inksOf = (spell: Spell, set = INK) => [...new Set(spell.weave)].map((e) => set[e])
 
 type Line = { n: number; x: Float32Array; y: Float32Array; w: Float32Array; nx: Float32Array; ny: Float32Array }
 type Bit = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ink: Ink }
@@ -285,9 +288,9 @@ export function createHands(root: HTMLElement): Hands {
     }
   }
 
-  const drawTip = (x: number, y: number) => {
+  const drawTip = (x: number, y: number, ink: Ink) => {
     ctx.globalCompositeOperation = 'lighter'
-    stamp(lights.get(VEILED)!, x, y, 72 * unit, 0.8)
+    stamp(lights.get(ink)!, x, y, 72 * unit, 0.8)
     stamp(white, x, y, 26 * unit, 1)
   }
 
@@ -385,9 +388,10 @@ export function createHands(root: HTMLElement): Hands {
     for (let i = trails.length - 1; i >= 0; i--) if (!drawTrail(trails[i], time)) trails.splice(i, 1)
     if (stroke.length) {
       trace(live, stroke, widths, length)
-      burn(live, [VEILED], 1, 0, still.matches ? 0 : time)
+      const inks = key ? inksOf(book[key.page]) : [VEILED] // nobody knows yet what a drawn line will be
+      burn(live, inks, 1, 0.25, still.matches ? 0 : time)
       const tip = stroke[stroke.length - 1]
-      drawTip(tip.x, tip.y)
+      drawTip(tip.x, tip.y, inks.at(-1)!)
     }
     drawBits(dt)
     if (stroke.length || trails.length || bits.length) raf = requestAnimationFrame(frame)
@@ -416,8 +420,7 @@ export function createHands(root: HTMLElement): Hands {
     trace(live, stroke, widths, length)
     const line = copy(live)
     const drawn = Array.from({ length: line.n }, (_, i) => ({ x: line.x[i], y: line.y[i] }))
-    // Double weaves are one colour.
-    const inks = spell ? [...new Set(spell.weave)].map((e) => (tier === 'fizzle' ? DULL : INK)[e]) : [end === 'crumble' ? SMOKE : VEILED]
+    const inks = spell ? inksOf(spell, tier === 'fizzle' ? DULL : INK) : [end === 'crumble' ? SMOKE : VEILED]
     trails.push({ end, at: now(), line, to: spell ? trueShape(spell.id, drawn) : drawn, inks, tier, middle: middleOf(drawn) })
     const burst = end === 'fade' ? 0 : tier === 'perfect' ? 46 : tier === 'steady' ? 22 : 12
     for (let i = 0; i < burst; i++) {

@@ -1,9 +1,9 @@
-// The sly magic. Four hexes creep low over the floor, a half-shut violet eye riding in front. It opens wide as they take hold.
+// The sly magic. Four hexes creep low over the floor, a small violet wheel of thorns riding in front. It grows as they take hold.
 import * as THREE from 'three/webgpu'
-import { atan, attribute, cameraViewMatrix, cos, faceDirection, float, fract, mix, normalFlat, normalWorld, positionGeometry, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3 } from 'three/tsl'
+import { atan, attribute, cameraViewMatrix, cos, faceDirection, float, mix, normalFlat, normalWorld, positionGeometry, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3 } from 'three/tsl'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clock } from './clock.ts'
-import { DROP, edge, noiseMap, SHARD, SMOKE, SPARK, STAR, type Particles, type Style } from './particles.ts'
+import { DROP, edge, noiseMap, SHARD, SMOKE, SPARK, STAR, swirl, type Particles, type Style } from './particles.ts'
 import { MOON } from './toon.ts'
 import type { Tier } from '../rules/rune.ts'
 import type { Spell } from '../rules/spells.ts'
@@ -96,29 +96,15 @@ const noise = (at: THREE.Node<'vec2'>) => texture(noiseMap, at)
 const live = (name: string) => uniform(0).onObjectUpdate(({ object }) => object!.userData[name] ?? 0)
 type Look = { geometry: THREE.BufferGeometry; material: THREE.Material }
 
-// ---- the eye ----
+// ---- the mark ----
 
-function eyeLook(): Look {
-  const open = live('open'), turn = live('turn')
-  const p = uv().mul(2).sub(1).toVar()
-  const r = p.length().toVar()
-  const angle = atan(p.y, p.x).div(TAU)
-  const lids = open.mul(0.44).mul(p.x.mul(p.x).mul(1.18).oneMinus()).sub(p.y.abs())
-  // Three thorns above the lid and one below, as on the hex mark.
-  const thorn = (at: number, long: number) => {
-    const c = Math.cos(at), s = Math.sin(at)
-    const along = p.x.mul(c).add(p.y.mul(s))
-    return float(long).mul(open).sub(along).mul(0.24).min(along.sub(0.2)).sub(p.x.mul(-s).add(p.y.mul(c)).abs())
-  }
-  const shape = lids.max(thorn(TAU / 4, 0.92)).max(thorn(TAU * 0.145, 0.88)).max(thorn(TAU * 0.355, 0.88)).max(thorn(-TAU / 4, 0.8))
-  // Two arms winding into the pupil.
-  const coil = fract(angle.mul(2).add(r.mul(4.6)).add(turn)).sub(0.5).abs()
-  const iris = edge(float(0.4).sub(r)).mul(edge(coil.sub(0.24)).max(edge(float(0.07).sub(r))))
-  const inside = mix(mix(VIOLET.mul(0.24), INK, edge(float(0.44).sub(r))), vec3(1.05, 0.75, 1.9), iris)
+function markLook(): Look {
+  const open = live('open')
+  const { wheel, arms } = swirl(uv().mul(2).sub(1).div(open.mul(0.5).add(0.5)), live('turn'))
   // Drawn over everything: it must be read through cloud, wind and flying rock.
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false })
-  material.colorNode = mix(mix(INK, vec3(0.62, 0.36, 1.45), edge(shape.sub(0.012))), inside, edge(lids.sub(0.085)))
-  material.opacityNode = edge(shape.add(0.05)).mul(smoothstep(0, 0.12, open))
+  material.colorNode = mix(INK, mix(VIOLET.mul(0.4), vec3(1.05, 0.75, 1.9), edge(arms)), edge(wheel.sub(0.05)))
+  material.opacityNode = edge(wheel.add(0.05)).mul(smoothstep(0, 0.12, open))
   return { geometry: new THREE.PlaneGeometry(2, 2), material }
 }
 
@@ -556,17 +542,17 @@ function maelstrom(bowl: Look, stones: Look) {
 }
 
 export function createHexes(stage: Stage, particles: Particles): { launch(spell: Spell, victim: THREE.Object3D, tier: Tier, seconds: number): Bolt; update(): void } {
-  const eyes = eyeLook()
+  const marks = markLook()
   const KINDS = [
-    { id: 'whirlwind', act: whirlwind(ribbonLook(), funnelLook()), light: rgb(0.27, 0.87, 0.58), eye: 0.42 },
-    { id: 'steam-veil', act: steamVeil(cloudLook()), light: rgb(1, 0.3, 0.05), eye: 0.42 },
-    { id: 'quagmire', act: quagmire(mudLook(), armLook()), light: rgb(0.45, 0.25, 0.9), eye: 0.42 },
-    { id: 'maelstrom', act: maelstrom(vortexLook(), rockLook()), light: rgb(0.1, 0.42, 1), eye: 0.52 },
+    { id: 'whirlwind', act: whirlwind(ribbonLook(), funnelLook()), light: rgb(0.27, 0.87, 0.58), mark: 0.42 },
+    { id: 'steam-veil', act: steamVeil(cloudLook()), light: rgb(1, 0.3, 0.05), mark: 0.42 },
+    { id: 'quagmire', act: quagmire(mudLook(), armLook()), light: rgb(0.45, 0.25, 0.9), mark: 0.42 },
+    { id: 'maelstrom', act: maelstrom(vortexLook(), rockLook()), light: rgb(0.1, 0.42, 1), mark: 0.52 },
   ]
   const at = new THREE.Vector3()
 
   /** One kind of hex against one mage. A page rests far longer than its hex lasts, so one of each is enough. */
-  function createUnit({ act: makeAct, light, eye: width }: (typeof KINDS)[number], near: boolean) {
+  function createUnit({ act: makeAct, light, mark: width }: (typeof KINDS)[number], near: boolean) {
     const root = new THREE.Group()
     const dir = near ? 1 : -1
     root.position.x = near ? PLAYER_X : RIVAL_X
@@ -592,19 +578,19 @@ export function createHexes(stage: Stage, particles: Particles): { launch(spell:
       emit(style, c * radius, y, s * radius, c * out - s * round, vy, s * out + c * round, scale)
     }
     const act = makeAct({ near, dir, tier: () => tier, mesh, emit, ring, flow: (rate) => Math.floor(rate * tier.many * clock.dt + Math.random()) })
-    const eye = mesh(eyes)
-    eye.renderOrder = 11
-    eye.quaternion.copy(root.quaternion)
+    const mark = mesh(marks)
+    mark.renderOrder = 11
+    mark.quaternion.copy(root.quaternion)
 
-    /** The eye rides ahead of the hex, half shut, then climbs onto the victim's chest. */
+    /** The mark rides ahead of the hex, small, then climbs onto the victim's chest. */
     function look(open: number, size: number) {
       victim.getWorldPosition(at)
       const climb = ramp(t, FLOOR, 1)
-      eye.position.set(lerp(front(t), (at.x - root.position.x) * dir, climb), lerp(0.62, at.y, climb), at.z * dir * climb)
-      eye.quaternion.copy(root.quaternion).invert().multiply(stage.camera.quaternion)
-      eye.scale.setScalar(size)
-      eye.userData.open = open
-      eye.userData.turn = clock.time * 1.6
+      mark.position.set(lerp(front(t), (at.x - root.position.x) * dir, climb), lerp(0.62, at.y, climb), at.z * dir * climb)
+      mark.quaternion.copy(root.quaternion).invert().multiply(stage.camera.quaternion)
+      mark.scale.setScalar(size)
+      mark.userData.open = open
+      mark.userData.turn = clock.time * 1.6
     }
 
     function end() {
@@ -613,7 +599,7 @@ export function createHexes(stage: Stage, particles: Particles): { launch(spell:
       // It may be told a frame before it is all the way there.
       if (t < 0.93) {
         phase = 'breaking'
-        for (let i = 0; i < 16; i++) emit(i % 3 ? WISP : MOTE, eye.position.x, eye.position.y, eye.position.z, spread(3.5), 1 + spread(2.5), spread(3.5))
+        for (let i = 0; i < 16; i++) emit(i % 3 ? WISP : MOTE, mark.position.x, mark.position.y, mark.position.z, spread(3.5), 1 + spread(2.5), spread(3.5))
         return
       }
       phase = 'holding'
@@ -634,7 +620,7 @@ export function createHexes(stage: Stage, particles: Particles): { launch(spell:
         root.visible = true
         act.approach(0, 0)
         look(0, 0.3)
-        return { object: eye, burst: end, turn: end }
+        return { object: mark, burst: end, turn: end }
       },
       rest() { if (phase === 'idle') root.visible = false },
       update() {
@@ -643,7 +629,7 @@ export function createHexes(stage: Stage, particles: Particles): { launch(spell:
           t = Math.min(1, t + clock.dt / seconds)
           act.approach(t, 0)
           look(0.6 * ramp(t, 0, 0.12), 0.3)
-          stage.lightUp(eye.getWorldPosition(at), light, 6 * tier.size)
+          stage.lightUp(mark.getWorldPosition(at), light, 6 * tier.size)
           return
         }
         after += clock.dt / (phase === 'holding' ? LINGER : FADE)

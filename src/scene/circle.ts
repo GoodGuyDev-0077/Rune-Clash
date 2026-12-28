@@ -134,16 +134,15 @@ const figure: Trace = (g) => {
   for (let i = 0; i < 24; i++) around(g, (i / 24) * TAU, 148, () => line(g, 2.5, () => g.arc(0, 0, 2, 0, TAU)))
 }
 
-// Secret magic: a closed eye of a moon, the same for every spell.
+// Secret magic: a thin moon, the same for every spell.
 const veil: Trace = (g) => {
   line(g, 9, () => {
     g.arc(0, 0, 104, 0.9, TAU - 0.9)
     g.quadraticCurveTo(-34, 0, 104 * Math.cos(0.9), 104 * Math.sin(0.9))
   }, true)
-  for (let i = -2; i <= 2; i++) ring(g, 7 - Math.abs(i) * 1.5, 4, true, 0, TAU, 72, i * 32)
 }
 
-/** Everything on one sheet: three quarters hold the rings, the last holds every rune in a grid, and the veil's closed eye after them. */
+/** Everything on one sheet: three quarters hold the rings, the last holds every rune in a grid, and the veil's moon after them. */
 const SHEET = 2048, HALF = SHEET / 2, GRID = 5, CELL = Math.floor(HALF / GRID)
 const RUNES = Object.keys(GLYPHS)
 export const VEIL = 'veil'

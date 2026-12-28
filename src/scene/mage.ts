@@ -1,6 +1,6 @@
 // A battle mage: modelled in Blender (art/cast/), animated in code. One skeleton drives two meshes: the cel-shaded body and everything that glows.
 import * as THREE from 'three/webgpu'
-import { attribute, cos, max, positionGeometry, positionLocal, sin, uniform, vec3 } from 'three/tsl'
+import { attribute, color, cos, float, materialColor, max, mix, positionGeometry, positionLocal, sin, smoothstep, uint, uniform, varying, vec3, vertexColor } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Mage, Pose } from '../types.ts'
 import { clock } from './clock.ts'
@@ -54,12 +54,12 @@ type Stance = {
   left: number[]; palm: number[]; grip: number[]; staff: number[]
   /** x, y, z of the ankle, then pitch and yaw. */
   feet: [number[], number[]]
-  float?: number; slide?: number; lift?: number; eyes?: number
+  float?: number; slide?: number; lift?: number
 }
-const flat = (s: Stance) => [s.hips, s.pelvis, s.chest, s.head, s.left, s.palm, s.grip, s.staff, s.feet[0], s.feet[1], s.float ?? 0, s.slide ?? 0, s.lift ?? 0, s.eyes ?? 1].flat()
-const FLOAT = 34, SLIDE = 35, LIFT = 36, OPEN = 37, DRAG = 38, CHANNELS = 41
+const flat = (s: Stance) => [s.hips, s.pelvis, s.chest, s.head, s.left, s.palm, s.grip, s.staff, s.feet[0], s.feet[1], s.float ?? 0, s.slide ?? 0, s.lift ?? 0].flat()
+const FLOAT = 34, SLIDE = 35, LIFT = 36, DRAG = 37, CHANNELS = 40
 // The body leads; head, staff and cloth follow through.
-const PACE = [1, 1, 1, 1, 1, 1, 0.9, 0.9, 0.9, 0.75, 0.75, 0.75, 1.1, 1.1, 1.1, 1, 1, 1, 0.95, 0.95, 0.95, 0.75, 0.75, 0.75, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 0.7, 0.8, 0.8, 2.5]
+const PACE = [1, 1, 1, 1, 1, 1, 0.9, 0.9, 0.9, 0.75, 0.75, 0.75, 1.1, 1.1, 1.1, 1, 1, 1, 0.95, 0.95, 0.95, 0.75, 0.75, 0.75, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 0.7, 0.8, 0.8]
 
 const REST: Stance = {
   hips: [0, 0.955, 0], pelvis: [0, -0.3, 0.05], chest: [0.02, -0.2, -0.04], head: [0.02, 0, 0],
@@ -90,12 +90,12 @@ const WARD = flat({
 const HIT = flat({
   hips: [0, 0.86, -0.06], pelvis: [-0.3, 0.1, 0.1], chest: [-0.5, 0.25, 0.12], head: [-0.4, 0.1, 0.1],
   left: [0.42, 1.3, 0.34], palm: [0.6, -0.4, -0.6], grip: [-0.46, 1.16, 0.26], staff: [0.5, 0, 0.45],
-  feet: [[0.12, 0.13, 0.3, -0.35, 0.1], [-0.15, 0.1, -0.16, 0, -0.5]], slide: 0.5, lift: 0.3, eyes: 0.25,
+  feet: [[0.12, 0.13, 0.3, -0.35, 0.1], [-0.15, 0.1, -0.16, 0, -0.5]], slide: 0.5, lift: 0.3,
 })
 const DEFEAT = flat({
   hips: [0, 0.5, -0.06], pelvis: [0.15, -0.1, 0], chest: [0.55, -0.1, 0.06], head: [0.75, 0, 0.1],
   left: [0.17, 0.56, 0.3], palm: [2.2, 0.6, 0], grip: [-0.17, 0.87, 0.3], staff: [-0.3, 0, -0.06],
-  feet: [[0.12, 0.1, 0.26, 0, 0.1], [-0.1, 0.1, -0.42, 1.25, 0]], eyes: 0.3,
+  feet: [[0.12, 0.1, 0.26, 0, 0.1], [-0.1, 0.1, -0.42, 1.25, 0]],
 })
 
 /** Seconds after the pose began, target, spring frequency in Hz, damping ratio. */
@@ -145,6 +145,15 @@ export async function createMage(id: string): Promise<Mage> {
   const tint = uniform(new THREE.Color())
   const glow = new THREE.MeshBasicNodeMaterial({ vertexColors: true })
   glow.colorNode = tint.mul(3) // brighter than white, for the glow pass
+  // Nobody shows their eyes: whatever is above the cheekbones lies in the shadow of hat, hood or hair.
+  // Every point is stored in the space of its bone, so the head's have to be told from the others.
+  const face = varying(float(attribute<'uvec4'>('skinIndex', 'uvec4').x.equal(uint(HEAD)))).mul(smoothstep(0.02, 0.045, g.z)).mul(smoothstep(0.155, 0.13, g.x.abs()))
+  const cheek = g.x.abs().mul(0.18).add(0.122)
+  const shade = face.mul(smoothstep(cheek, cheek.add(0.004), g.y)).mul(smoothstep(0.29, 0.24, g.y)).toVar()
+  // Nothing in it is darker than skin, and no edge catches light: sockets and brows would still show.
+  const skin = vec3(...new THREE.Color(0x271635).toArray())
+  material.colorNode = mix(materialColor, max(materialColor.mul(color(0x2a1a44)), skin.div(vertexColor().rgb.max(0.02))), shade)
+  material.emissiveNode = (material.emissiveNode as THREE.Node<'vec3'>).mul(shade.oneMinus())
   const body = new THREE.SkinnedMesh(model.body, material), light = new THREE.SkinnedMesh(model.light, glow)
   for (const mesh of [body, light]) {
     mesh.bind(skeleton, new THREE.Matrix4())
@@ -201,7 +210,7 @@ export async function createMage(id: string): Promise<Mage> {
     const aims = target === IDLE ? idle : target
     for (let i = 0; i < DRAG; i++) goal[i] = aims[i]
 
-    // Life on top of the pose: breath, weight shift, small glances, blinks
+    // Life on top of the pose: breath, weight shift, small glances
     const breath = sn(t * 1.9), shift = sn(t * 0.75), calm = target === IDLE ? 1 : 0.3
     goal[0] += shift * 0.022 * calm
     goal[1] += breath * 0.007 - abs(shift) * 0.008 * calm
@@ -216,7 +225,6 @@ export async function createMage(id: string): Promise<Mage> {
     goal[21] += sn(t * 1.1) * 0.02
     goal[23] += shift * 0.025
     goal[FLOAT] += target === CAST ? sn(t * 2.1) * 0.035 : 0
-    if (t % 3.9 < 0.11) goal[OPEN] = 0.05
     for (let k = 0; k < 3; k++) goal[DRAG + k] = 0
     goal[SLIDE] += knock
     knock *= Math.exp(-5 * dt)
@@ -239,7 +247,7 @@ export async function createMage(id: string): Promise<Mage> {
     hang(HEAD, CHEST, 0, HEAD_Y - CHEST_Y, 0)
     hang(EYES, HEAD, 0, EYE_Y, 0)
     bones[EYES].quaternion.copy(bones[HEAD].quaternion)
-    bones[EYES].scale.y = Math.max(0.05, now[OPEN])
+    bones[EYES].scale.setScalar(0)
 
     turn(HAND, 15)
     turn(STAFF, 21)

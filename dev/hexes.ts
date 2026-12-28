@@ -33,7 +33,7 @@ for (const x of real ? [] : [-2.8, 2.8]) {
   post.rotation.y = Math.PI / 2
   h.scene.add(post)
 }
-const mages = await Promise.all([createMage('player'), createMage('rival')])
+const mages = await Promise.all([createMage('player'), createMage('vesper')])
 mages.forEach((m, i) => {
   m.root.position.x = i ? 4 : -4
   m.root.rotation.y = i ? -Math.PI / 2 : Math.PI / 2

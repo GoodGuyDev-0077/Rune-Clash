@@ -18,6 +18,11 @@ const SHOTS: Record<Shot, number[]> = {
   last: [2.1, 0.9, 2.5, 4.6, 0.95, 0, 40, 0.5],
   lastPlayer: [-3.4, 0.8, 3, -4.8, 0.95, 0, 40, 0.5],
 }
+/** On upright phones the words after a duel fill the lower half, so the mage stands in the upper one. */
+const UPRIGHT: Partial<Record<Shot, number[]>> = {
+  victory: [-3.3, 1.4, 5.3, -4, 0.3, 0, 50, 0],
+  defeat: [3.3, 1.4, 5.3, 4, 0.3, 0, 50, 0],
+}
 /** The duel is still being shown: no moment to change the level of detail. */
 const inDuel = (shot: Shot) => shot === 'fight' || shot === 'last' || shot === 'lastPlayer'
 // samples: multisampling. pixels: the most to draw, in millions, however large the screen.
@@ -267,7 +272,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
     arena.shining = false
   }
 
-  /** How bright the picture is: lower behind the book, and black while the level changes. */
+  /** How bright the picture is: black while the level changes. */
   let mood = 1
   function draw(): void {
     exposure.value = dim.value = mood
@@ -320,6 +325,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   let lastFrame = 0
   let shadowAge = 0
   let turn = false
+  const framing = (shot: Shot) => (camera.aspect < 0.8 && UPRIGHT[shot]) || SHOTS[shot]
   const view = [...SHOTS.title]
   const speed = view.map(() => 0)
   const look = new THREE.Vector3()
@@ -329,7 +335,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   function moveCamera(): void {
     const still = calm.matches
     for (let i = 0; i < view.length; i++) {
-      const goal = SHOTS[current][i]
+      const goal = framing(current)[i]
       // Exact critically damped spring, so the glide is the same at any frame rate. In real time: slow motion would hold it back.
       const rate = 4.5
       const offset = view[i] - goal
@@ -400,7 +406,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   }
 
   function moveMood(): void {
-    const goal = state === 'fading' ? 0 : current === 'book' ? 0.55 : 1
+    const goal = state === 'fading' ? 0 : 1
     mood += max(-clock.realDt * 6, min(clock.realDt * 2.5, goal - mood))
     if (state !== 'fading' || mood > 0.01) return
     state = 'changing'
@@ -477,7 +483,7 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
       if (leaving) settle()
       if (!calm.matches) return
       // Reduced motion: cut instead of gliding.
-      for (let i = 0; i < view.length; i++) view[i] = SHOTS[name][i]
+      for (let i = 0; i < view.length; i++) view[i] = framing(name)[i]
       speed.fill(0)
     },
     quality(wanted) {

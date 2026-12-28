@@ -32,7 +32,7 @@ else {
   h.scene.add(floor)
 }
 
-const mages = await Promise.all([createMage('player'), createMage('rival')])
+const mages = await Promise.all([createMage('player'), createMage('vesper')])
 mages.forEach((mage, i) => {
   mage.root.position.x = i ? 4 : -4
   mage.root.rotation.y = i ? -Math.PI / 2 : Math.PI / 2

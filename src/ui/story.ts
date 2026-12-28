@@ -5,21 +5,24 @@ import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf } from '../rules/spells.ts'
 import { CHAPTERS, SPEAKERS } from '../story.ts'
 import type { Line, Progress, StoryScreens } from '../types.ts'
-import { CHECK, ELEMENT_ICON, LOCK, TWIST_ICON, TYPE_ICON } from './icons.ts'
-import { bust, TWISTS } from './screens.ts'
-import './story.css' // after the one of the screens, which it adds to
+import { CHECK, TYPE_ICON } from './icons.ts'
+import { TWISTS } from './screens.ts'
+import './story.css' // after the one of the screens
 
-/** The path through each chapter is a rune, and winning draws it. */
-const RUNES = ['ember', 'stone-wall', 'gust-blade', 'ember-volley', 'whirlwind', 'ice-lance', 'thunderhead', 'wisp', 'steam-veil', 'maelstrom']
 /** Letters a second. An echo is slower. */
 const PACE = 60
 const ECHO_PACE = 32
+/** Milliseconds that a voice rests after a comma, and after a sentence. */
+const BREATH = 110
+const STOP = 260
 /** Milliseconds in which a new screen takes no clicks: they were meant for the one before. */
 const SETTLE = 300
 /** Seconds the lesson's last prompt stays. */
 const READING = 10
 /** Strikes to try a prompt on, before the lesson goes on without it. */
 const TRIES = 5
+/** A pointing hand, its fingertip at 23 3 of 64. */
+const HAND = 'M17 9A6 6 0 0 1 29 9V27A5 5 0 0 1 39 28A5 5 0 0 1 48 31A5 5 0 0 1 56 35V46C56 56 49 62 40 62H33C26 62 22 59 18 53L7 39A5 5 0 0 1 14 32L17 35Z'
 
 const icon = (path: string, cls = '') => `<svg class="st-icon ${cls}" viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`
 const line = (points: { x: number; y: number }[]) => `M${points.map((p) => `${p.x} ${p.y}`).join('L')}`
@@ -85,171 +88,118 @@ export function createStory(root: HTMLElement): StoryScreens {
     const left = BATTLES.findIndex((b) => !beaten.includes(b.id))
     let hard = over && left >= 0
     let picked = hard ? left : furthest(won)
+    const upright = matchMedia('(max-aspect-ratio: 1/1)')
 
-    const el = screen('rc-screen st-map', 'The story', `
-      <header>
-        <button type="button" class="st-back" aria-label="Back to the title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3L6 12L15 21"/></svg></button>
-        <h1>The ninth apprentice</h1>
-        ${over ? `<fieldset class="rc-choice" aria-label="Difficulty">${['Normal', 'Hard'].map((word, i) =>
-          `<label><input type="radio" name="st-hard" value="${i || ''}" ${hard === !!i ? 'checked' : ''}><span>${word}</span></label>`).join('')}</fieldset>` : ''}
-        <p></p>
-      </header>
-      <div class="st-scroll" tabindex="-1"><svg class="st-path" aria-hidden="true"></svg><ol></ol></div>
-      <div class="st-side">
-        <div class="st-face"></div>
-        <div class="st-about" aria-live="polite"><h2></h2><p class="st-line"></p><p class="st-rule"></p></div>
-        <button type="button" class="rc-button rc-main st-fight"></button>
+    // Upright, the chapters and the battles of one are two steps. st-in: the second.
+    const el = screen('st-map st-in', 'The story', `
+      <div class="ui-scrim left"></div>
+      <button type="button" class="ui-button quiet st-back">Back</button>
+      <nav class="st-chapters" aria-label="Chapters"><ol></ol></nav>
+      <div class="st-battles">
+        <h1></h1>
+        <ol></ol>
+        <p aria-live="polite"></p>
+        <button type="button" class="ui-button main st-fight">Fight</button>
+        ${over ? `<label><input type="checkbox" role="switch" ${hard ? 'checked' : ''}>Hard</label>` : ''}
       </div>`)
-    const find = <T extends Element = HTMLElement>(s: string) => el.querySelector<T>(s)!
-    const scroll = find('.st-scroll'), svg = find('.st-path'), fight = find('.st-fight')
-    const steps = () => [...el.querySelectorAll<HTMLElement>('.st-step')]
+    const find = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!
+    const battlesOf = (chapter: number) => BATTLES.filter((b) => b.chapter === chapter)
+    const done = (battle: Battle) => (hard ? beaten.includes(battle.id) : BATTLES.indexOf(battle) < won)
 
-    function fill(): void {
-      find('header p').textContent = `${hard ? beaten.length : won} of ${BATTLES.length} won`
-      find('ol').replaceChildren(...CHAPTERS.map(({ title, learned }, chapter) => {
-        const battles = BATTLES.filter((b) => b.chapter === chapter)
-        const first = BATTLES.indexOf(battles[0])
-        const known = first <= won
-        const li = document.createElement('li')
-        li.className = `st-chapter ${known ? '' : 'st-unknown'}`
-        li.innerHTML = `<div class="st-title"><b>${chapter || ''}</b><h2></h2><p></p></div><ol></ol>`
-        li.querySelector('h2')!.textContent = known ? title : `Chapter ${chapter}, locked`
-        li.querySelector('h2')!.classList.toggle('sr-only', !known)
-        li.querySelector('p')!.textContent = won >= first + battles.length ? learned : ''
-        li.querySelector('ol')!.append(...battles.map((battle, i) => {
-          const at = first + i
-          const big = i === battles.length - 1
-          const next = hard ? at === left : at === won
-          const open = at <= won
-          const state = beaten.includes(battle.id) ? 'hard' : next ? 'next' : !open ? 'locked' : hard ? 'open' : 'won'
-          const [foe] = battle.foes
-          const face = !known ? (big ? bust({ id: foe.mage }, true) : '') : battle.kind === 'trial' ? `<i>${icon(TWIST_ICON[battle.twist!])}</i>` : bust({ id: foe.mage }, false, foe.echo)
-          const badge = { hard: icon(ELEMENT_ICON.fire), won: icon(CHECK), locked: icon(LOCK), next: 'Next', open: '' }[state]
-          const step = document.createElement(open ? 'button' : 'span')
-          step.className = `st-step st-${state} ${big ? 'st-big' : ''} ${battle.kind === 'trial' && known ? 'st-trial' : ''}`
-          step.dataset.at = String(at)
-          step.innerHTML = `${face}${badge && `<em aria-hidden="true">${badge}</em>`}`
-          const word = { hard: 'won on Hard', won: 'won', locked: 'locked', next: 'next', open: 'not won on Hard yet' }[state]
-          if (open) step.setAttribute('aria-label', `${foesOf(battle)}, ${word}`)
-          else step.insertAdjacentHTML('beforeend', '<span class="sr-only">Locked</span>')
-          const item = document.createElement('li')
-          item.append(step)
-          return item
-        }))
-        return li
+    /** One row of a list. What is still closed can't be pressed. */
+    function row(name: string, state: string, open: boolean, current: boolean, at: number): HTMLElement {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.disabled = !open
+      button.dataset.at = String(at)
+      button.toggleAttribute('aria-current', current)
+      button.innerHTML = `<span></span>${state ? icon(CHECK, state) : ''}<span class="sr-only">${!open ? ', locked' : { '': '', 'st-won': ', won', 'st-best': ', won on Hard' }[state]}</span>`
+      button.firstElementChild!.textContent = name
+      const item = document.createElement('li')
+      item.append(button)
+      return item
+    }
+
+    /** Shows what is picked, and gives this the keyboard. */
+    function fill(focus: string): void {
+      const { chapter, twist } = BATTLES[picked]
+      find('.st-chapters ol').replaceChildren(...CHAPTERS.map(({ title }, c) => {
+        const battles = battlesOf(c)
+        return row(title, battles.every(done) ? (hard ? 'st-best' : 'st-won') : '', BATTLES.indexOf(battles[0]) <= won, c === chapter, c)
       }))
-      layout()
-      pick(picked)
+      find('h1').textContent = CHAPTERS[chapter].title
+      find('.st-battles ol').replaceChildren(...battlesOf(chapter).map((battle, i, all) => {
+        const at = BATTLES.indexOf(battle), name = foesOf(battle)
+        return row(i && foesOf(all[i - 1]) === name ? `${name}, again` : name, beaten.includes(battle.id) ? 'st-best' : done(battle) ? 'st-won' : '', at <= won, at === picked, at)
+      }))
+      find('.st-battles p').textContent = twist ? TWISTS[twist] : ''
+      find('.st-chapters [aria-current]').scrollIntoView({ block: 'center' })
+      find(focus).focus({ preventScroll: true })
     }
-
-    /** Lays the runes below each other, and the steps along them. */
-    function layout(): void {
-      const width = scroll.clientWidth
-      const beside = width >= 520
-      const size = beside ? Math.min(320, width * 0.42) : Math.min(270, width - 100)
-      const all = steps()
-      let y = beside ? 40 : 0
-      let end: { x: number; y: number } | null = null
-      const links: string[] = [], under: string[] = [], over: string[] = []
-      const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-      ;[...el.querySelectorAll<HTMLElement>('.st-chapter')].forEach((chapter, i) => {
-        const title = chapter.querySelector<HTMLElement>('.st-title')!
-        const x = beside ? Math.min(540, width - size - 70) : (width - size) / 2
-        title.style.top = `${y}px`
-        title.style.width = `${beside ? x - 90 : width - 32}px`
-        const top = beside ? y : y + title.offsetHeight + 34
-        const glyph = GLYPHS[RUNES[i]].map((p) => ({ x: x + (p.x / 1000) * size, y: top + (p.y / 1000) * size }))
-        const d = line(glyph)
-        probe.setAttribute('d', d)
-        const long = probe.getTotalLength()
-        const mine = all.filter((s) => BATTLES[Number(s.dataset.at)].chapter === i)
-        const first = Number(mine[0].dataset.at)
-        const spots = mine.map((step, n) => {
-          const spot = probe.getPointAtLength(mine.length === 1 ? long : (long * n) / (mine.length - 1))
-          step.style.left = `${spot.x}px`
-          step.style.top = `${spot.y}px`
-          return spot
-        })
-        if (end) {
-          const [to] = i ? spots : glyph
-          const link = `M${end.x} ${end.y}C${end.x} ${end.y + 90} ${to.x} ${to.y - 90} ${to.x} ${to.y}`
-          links.push(`<path class="st-link ${won >= first ? 'st-lit' : ''}" d="${link}"/>`)
-        }
-        under.push(`<path class="st-ink" d="${d}"/><path class="st-groove" d="${d}"/>`)
-        const lit = mine.length === 1 ? Number(won > first) : Math.min(1, (won - first) / (mine.length - 1))
-        if (lit > 0) over.push(...['st-glow', 'st-lit', 'st-core'].map((cls) => `<path class="${cls}" pathLength="1" stroke-dasharray="${lit} 2" d="${d}"/>`))
-        end = spots.at(-1)!
-        y = Math.max(top + size, y + title.offsetHeight) + (beside ? 70 : 64)
-      })
-      svg.innerHTML = [...links, ...under, ...over].join('')
-      svg.setAttribute('width', String(width))
-      svg.setAttribute('height', String(y))
-      find('ol').style.height = `${y}px`
-      center()
+    /** Goes to the chapter's next battle, or else to its rival. */
+    function turn(chapter: number, focus: string): void {
+      const battles = battlesOf(chapter)
+      picked = Math.min(furthest(won), BATTLES.indexOf(battles.find((b) => !done(b)) ?? battles.at(-1)!))
+      fill(focus)
     }
-    const center = (smooth = false) => el.querySelector(`[data-at="${picked}"]`)?.scrollIntoView({ block: 'center', behavior: smooth && !still.matches ? 'smooth' : 'instant' })
-
-    function pick(at: number): void {
-      picked = at
-      const battle = BATTLES[at]
-      for (const step of steps()) {
-        const mine = step.dataset.at === String(at)
-        step.toggleAttribute('aria-current', mine)
-        if (step instanceof HTMLButtonElement) step.tabIndex = mine ? 0 : -1
-      }
-      find('.st-face').innerHTML = battle.foes.map((f) => bust({ id: f.mage }, false, f.echo)).join('')
-      find('.st-about h2').textContent = foesOf(battle)
-      find('.st-line').textContent = battle.line
-      const rule = find('.st-rule')
-      rule.hidden = !battle.twist
-      rule.innerHTML = battle.twist ? icon(TWIST_ICON[battle.twist]) : ''
-      if (battle.twist) rule.append(TWISTS[battle.twist])
-      fight.textContent = hard ? 'Fight on Hard' : at < won ? 'Fight again' : 'Fight'
-    }
-
-    fill()
-    fight.focus({ preventScroll: true })
-    const watch = new ResizeObserver(layout)
-    watch.observe(scroll)
+    const CHAPTER = '.st-chapters [aria-current]', BATTLE = '.st-battles [aria-current]'
+    fill('.st-fight')
 
     return new Promise((resolve) => {
       const close = (chosen: { battle: Battle; hard: boolean } | null) => {
-        watch.disconnect()
         el.remove()
         resolve(chosen)
       }
-      el.addEventListener('change', () => {
-        hard = !!find<HTMLInputElement>('[name="st-hard"]:checked').value
+      const back = () => {
+        if (!upright.matches || !el.classList.contains('st-in')) return close(null)
+        el.classList.remove('st-in')
+        fill(CHAPTER)
+      }
+      el.addEventListener('change', ({ target }) => {
+        hard = (target as HTMLInputElement).checked
         if (hard && left >= 0) picked = left
-        fill()
+        fill('input')
       })
       el.addEventListener('click', ({ target }) => {
-        const step = (target as Element).closest<HTMLElement>('button.st-step')
-        if ((target as Element).closest('.st-back')) close(null)
-        else if ((target as Element).closest('.st-fight') || step?.hasAttribute('aria-current')) close({ battle: BATTLES[picked], hard })
-        else if (step) {
-          pick(Number(step.dataset.at))
-          center(true)
+        const button = (target as Element).closest('button')
+        if (!button) return
+        const at = Number(button.dataset.at)
+        if (button.matches('.st-back')) back()
+        else if (button.matches('.st-fight') || button.matches(BATTLE)) close({ battle: BATTLES[picked], hard })
+        else if (button.closest('.st-chapters')) {
+          el.classList.add('st-in')
+          turn(at, upright.matches ? '.st-fight' : CHAPTER)
+        } else {
+          picked = at
+          fill(BATTLE)
         }
       })
       el.addEventListener('keydown', (e) => {
+        el.classList.add('st-keys')
         if (e.key === 'Escape' && !e.repeat) {
           e.preventDefault()
-          return close(null)
+          return back()
         }
-        const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]
-        if (!by || e.target instanceof HTMLInputElement) return
+        const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+        if (!by && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
         e.preventDefault()
-        pick(Math.max(0, Math.min(furthest(won), picked + by)))
-        steps()[picked].focus({ preventScroll: true })
-        center(true)
+        if (!by) return find(e.key === 'ArrowLeft' ? CHAPTER : BATTLE).focus()
+        const chapters = !!(e.target as Element).closest('.st-chapters')
+        const all = [...el.querySelectorAll<HTMLElement>(chapters ? '.st-chapters button:enabled' : '.st-battles :is(button:enabled, input)')]
+        const to = all[all.indexOf(e.target as HTMLElement) + by]
+        if (!to) return
+        if (chapters) turn(Number(to.dataset.at), CHAPTER)
+        else if (to.dataset.at) {
+          picked = Number(to.dataset.at)
+          fill(BATTLE)
+        } else to.focus()
       })
     })
   }
 
   async function talk(lines: Line[], speaking: (who: string) => void): Promise<void> {
     const el = screen('st-talk', 'Dialogue', `
-      <button type="button" class="st-skip">Skip</button>
+      <button type="button" class="ui-button quiet st-skip">Skip</button>
       <button type="button" class="st-box" aria-label="Next">
         <b class="st-name"></b><span class="st-words"><span></span><span class="st-rest"></span></span>
         <svg class="st-more" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7H21L12 19Z"/></svg>
@@ -258,6 +208,7 @@ export function createStory(root: HTMLElement): StoryScreens {
     const [skip, box] = el.querySelectorAll('button')
     const [said, rest] = el.querySelectorAll('.st-words span')
     let skipped = false
+    let last: string | null = null
     let press = () => {}
     const pressed = () => new Promise<void>((done) => { press = done })
     el.addEventListener('mousedown', (e) => e.preventDefault()) // keeps the keyboard's focus where it is
@@ -268,6 +219,7 @@ export function createStory(root: HTMLElement): StoryScreens {
     el.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.repeat) return
       e.preventDefault()
+      e.stopPropagation() // or the duel that begins now would take it as a pause
       skipped = true
       press()
     })
@@ -276,9 +228,19 @@ export function createStory(root: HTMLElement): StoryScreens {
     for (const { who, text } of lines) {
       speaking(who)
       const name = SPEAKERS[who] ?? ''
-      box.className = `st-box st-${{ '': 'teller', you: 'you', echo: 'echo', page: 'page' }[who] ?? 'mage'}`
+      box.className = `st-box ${{ '': 'st-teller', echo: 'st-echo' }[who] ?? ''}`
       box.querySelector('.st-name')!.textContent = name
       el.querySelector('[role]')!.textContent = name ? `${name}: ${text}` : text
+      if (who !== last) box.animate({ opacity: [0, 1] }, 200)
+      last = who
+      // When each letter comes: the voice rests between its sentences.
+      let time = 0
+      const when = [...text].map((letter, i) => {
+        const at = time
+        time += 1000 / (who === 'echo' ? ECHO_PACE : PACE)
+        if (text[i + 1] === ' ') time += /[.!?…:]/.test(letter) ? STOP : letter === ',' ? BREATH : 0
+        return at
+      })
       const from = performance.now()
       let frame = 0
       let done = false
@@ -290,7 +252,8 @@ export function createStory(root: HTMLElement): StoryScreens {
         box.classList.toggle('st-done', done)
       }
       const write = () => {
-        show(Math.ceil(((performance.now() - from) / 1000) * (who === 'echo' ? ECHO_PACE : PACE)))
+        const now = performance.now() - from
+        show(when.filter((at) => at <= now).length)
         if (!done) frame = requestAnimationFrame(write)
       }
       if (still.matches) show(text.length)
@@ -309,24 +272,29 @@ export function createStory(root: HTMLElement): StoryScreens {
   function lesson(): ReturnType<StoryScreens['lesson']> {
     const el = document.createElement('div')
     el.className = 'st-lesson'
-    el.innerHTML = '<svg class="st-guide" viewBox="0 0 1000 1000" aria-hidden="true"></svg><div class="st-prompt" role="status"><strong></strong><span></span></div>'
-    const guide = el.querySelector('.st-guide')!
-    const [title, hint] = el.querySelectorAll('.st-prompt > *')
+    el.innerHTML = `<svg class="st-guide" viewBox="0 0 1000 1000" aria-hidden="true"></svg>${icon(HAND, 'st-hand')}<p class="st-prompt" role="status"></p>`
+    const guide = el.querySelector('.st-guide')!, prompt = el.querySelector('.st-prompt')!
     const coach = createCoach()
     let shown = ''
 
+    /** The rune, drawn again and again by a hand. */
     function draw(page: string): string {
       const d = line(GLYPHS[page])
       const [{ x, y }] = GLYPHS[page]
-      return `<path class="st-shape" d="${d}"/><path class="st-trace" pathLength="100" d="${d}"/><circle cx="${x}" cy="${y}" r="42"/>`
+      const loop = 'dur="2.8s" repeatCount="indefinite" calcMode="linear" keyTimes="0;.6;1"'
+      const move = still.matches ? '' : `<animateMotion path="${d}" keyPoints="0;1;1" ${loop}/>`
+      const trace = still.matches ? '' : `<animate attributeName="stroke-dashoffset" values="100;0;0" ${loop}/>`
+      return `<path class="st-shape" d="${d}"/><path class="st-trace" pathLength="100" d="${d}">${trace}</path>`
+        + `<g ${still.matches ? `transform="translate(${x} ${y})"` : ''}>${move}<path class="st-finger" transform="scale(3.6) translate(-23 -3)" d="${HAND}"/></g>`
     }
     /** The guard has another name on a screen that is touched. */
-    const guard = () => (root.querySelector('.hands.touch') ? `<i class="st-key" role="img" aria-label="the shield button">${icon(TYPE_ICON.ward)}</i>` : '<kbd class="st-key">Space</kbd>')
+    const touch = () => !!root.querySelector('.hands.touch')
+    const guard = () => (touch() ? 'the shield' : 'Space')
     const PROMPTS = {
-      draw: () => ['Draw this rune', 'One stroke, anywhere on the screen.'],
-      block: () => [`Hold ${guard()} to block`, 'Raise it before her spell lands.'],
-      parry: () => [`Tap ${guard()} just before it lands`, 'Her own spell flies back at her.'],
-      read: () => ['Read the mark over her head', `<i>${icon(TYPE_ICON.strike)}Block it</i><i>${icon(TYPE_ICON.hex)}Strike first</i><i>${icon(TYPE_ICON.ward)}Use a hex</i>`],
+      draw: () => 'Draw this rune',
+      block: () => `Hold ${guard()} to block`,
+      parry: () => `Tap ${guard()} just before it lands`,
+      read: () => `<span>Over her head:</span> <span>${icon(TYPE_ICON.strike)} block it</span> <span>${icon(TYPE_ICON.hex)} strike first</span> <span>${icon(TYPE_ICON.ward)} use a hex</span>`,
     }
     const MISSES = { late: 'Too late. A little sooner.', early: 'Good block. Now tap a little later.', hex: 'That was a hex. It slips past any guard.' }
 
@@ -336,25 +304,17 @@ export function createStory(root: HTMLElement): StoryScreens {
       if (now === shown) return
       const fresh = !shown.startsWith(step)
       shown = now
-      if (step === 'over') return end()
+      if (step === 'over') return el.remove()
       if (!el.isConnected) root.append(el)
-      const [what, why] = PROMPTS[step]()
       const { book } = fight.fighters[0]
       if (fresh) {
         guide.innerHTML = step === 'draw' ? draw(book.includes('ember') ? 'ember' : book[0]) : ''
-        title.innerHTML = what
+        el.className = `st-lesson st-at-${step} ${touch() ? 'st-touch' : ''}`
       }
-      hint.innerHTML = miss ? MISSES[miss] : why
-      root.classList.toggle('st-guarding', step === 'block' || step === 'parry')
-      el.classList.remove('st-new')
-      void el.offsetWidth // starts the entrance again
-      el.classList.add('st-new')
+      prompt.innerHTML = miss ? MISSES[miss] : PROMPTS[step]()
+      if (!still.matches) prompt.animate({ opacity: [0, 1] }, 200)
     }
-    function end(): void {
-      root.classList.remove('st-guarding')
-      el.remove()
-    }
-    return { see, end }
+    return { see, end: () => el.remove() }
   }
 
   return { map, talk, lesson }

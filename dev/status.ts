@@ -22,7 +22,7 @@ const floor = new THREE.Mesh(part(new THREE.CylinderGeometry(7, 7, 0.3, 48), 0x5
 floor.position.y = -0.15
 floor.receiveShadow = true
 h.scene.add(floor)
-const mages = await Promise.all((['player', 'rival'] as const).map(createMage))
+const mages = await Promise.all(['player', 'vesper'].map((id) => createMage(id)))
 mages.forEach((mage, i) => {
   mage.root.position.x = i ? 4 : -4
   mage.root.rotation.y = i ? -Math.PI / 2 : Math.PI / 2

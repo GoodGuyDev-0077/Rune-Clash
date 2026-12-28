@@ -1,6 +1,6 @@
 // One pooled particle system: sparks, stars, flames, smoke, shards and drops, drawn hard-edged in a single draw call.
 import * as THREE from 'three/webgpu'
-import { cameraProjectionMatrix, cameraViewMatrix, cos, float, Fn, fwidth, If, instancedDynamicBufferAttribute, mix, positionGeometry, pow, screenSize, sin, smoothstep, sqrt, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
+import { atan, cameraProjectionMatrix, cameraViewMatrix, cos, float, Fn, fract, fwidth, If, instancedDynamicBufferAttribute, mix, positionGeometry, pow, screenSize, sin, smoothstep, sqrt, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { Element } from '../rules/spells.ts'
 import { clock } from './clock.ts'
 
@@ -84,6 +84,16 @@ export const noiseMap = (() => {
 
 /** A crisp, antialiased edge where field crosses zero. */
 export const edge = (field: THREE.Node<'float'>) => field.div(fwidth(field).max(1e-4)).add(0.5).clamp()
+
+/** The mark of a hex: a wheel of thorns, and the two arms winding into it. `at` runs from -1 to 1. Both are fields for `edge`. */
+export function swirl(at: THREE.Node<'vec2'>, turn: THREE.Node<'float'>) {
+  const r = at.length(), angle = atan(at.y, at.x).div(Math.PI * 2)
+  const thorn = fract(angle.mul(5).add(r).add(turn))
+  return {
+    wheel: thorn.mul(thorn).mul(0.42).add(0.5).sub(r),
+    arms: float(0.2).sub(fract(angle.mul(2).add(r.mul(2.4)).add(turn)).sub(0.5).abs()).min(float(0.52).sub(r)),
+  }
+}
 
 /** The same hue pushed towards white, for the hottest band. */
 export const hotter = (c: THREE.Node<'vec3'>) => pow(c.div(c.r.max(c.g).max(c.b).max(1e-3)), vec3(0.35)).mul(1.9)

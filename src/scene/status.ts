@@ -1,9 +1,9 @@
 // What happens to a mage: one-shot cues (heal, burn, jinx, drain, crumble, focus) and what lingers (burning, jinxed, focused).
 import * as THREE from 'three/webgpu'
-import { atan, attribute, float, fract, mix, select, uniform, uv, varying, vec2, vec3 } from 'three/tsl'
+import { attribute, float, fract, mix, select, uniform, uv, varying, vec2, vec3 } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clock, damp } from './clock.ts'
-import { DROP, edge, FLAME, SHARD, SMOKE, SPARK, STAR, type Particles, type Style } from './particles.ts'
+import { DROP, edge, FLAME, SHARD, SMOKE, SPARK, STAR, swirl, type Particles, type Style } from './particles.ts'
 import type { Mage, Stage, Vfx } from '../types.ts'
 
 const TAU = Math.PI * 2
@@ -30,7 +30,7 @@ const HEAL = 0.9, BURN = 0.8, JINX = 1, FOCUS = 0.7
 const OFF = 99
 
 /**
- * One draw call per mage: an open band that climbs the body (part 1) and the spiral eye above the head (part 0).
+ * One draw call per mage: an open band that climbs the body (part 1) and the thorned swirl above the head (part 0).
  * Both are placed in world space by uniforms.
  */
 function createSigil() {
@@ -50,27 +50,16 @@ function createSigil() {
     ringAt.add(local.mul(vec3(ringSize, 0.3, ringSize))),
     at.add(right.mul(local.x).add(up.mul(local.y)).mul(size)))
 
-  // The eye, in halves that slide apart along a jagged crack.
+  // The swirl, in halves that slide apart along a jagged crack.
   const p = uv().mul(2).sub(1)
   const zig = (y: THREE.Node<'float'>) => fract(y.mul(2.3)).sub(0.5).abs().mul(0.44).sub(0.11).add(y.mul(0.16))
   const half = p.x.greaterThan(zig(p.y)).select(float(1), float(-1))
   const q = p.sub(vec2(0.09, 0.07).mul(half).mul(crack))
   const kept = edge(q.x.sub(zig(q.y)).mul(half).add(crack.equal(0).select(float(1), float(-0.015))))
-  const r = q.length()
-  const angle = atan(q.y, q.x).div(TAU)
-  const lids = float(0.52).mul(float(1).sub(q.x.mul(q.x).div(0.5))).sub(q.y.abs())
-  const eye = lids.min(float(0.72).sub(q.x.abs()))
-  // Three broken arcs turning around it.
-  const arcs = float(0.065).sub(r.sub(0.84).abs()).min(float(0.34).sub(fract(angle.mul(3).add(turn)).sub(0.5).abs()).mul(0.3))
-  const shape = eye.max(arcs)
-  const spiral = fract(angle.add(r.mul(3.4)).sub(turn.mul(2))).sub(0.5).abs()
-  const iris = edge(float(0.34).sub(r)).mul(edge(float(0.24).sub(spiral)).max(edge(float(0.075).sub(r))))
-  const BRIGHT = vec3(0.72, 0.42, 1.7), BODY = vec3(0.36, 0.13, 0.95), INK = vec3(0.012, 0.006, 0.05)
-  const lidLine = edge(float(0.13).sub(eye)).mul(edge(eye))
-  const inside = mix(mix(INK, BODY, lidLine), BRIGHT, iris)
-  const paint = mix(mix(INK, BODY, edge(arcs)), inside, edge(eye))
-  const sigil = mix(paint, vec3(1.7, 1.3, 2.4), flash.mul(edge(shape)))
-  const sigilAlpha = edge(shape.add(0.075)).mul(kept)
+  const { wheel, arms } = swirl(q, turn.mul(2))
+  const paint = mix(vec3(0.012, 0.006, 0.05), mix(vec3(0.17, 0.06, 0.45), vec3(0.72, 0.42, 1.7), edge(arms)), edge(wheel.sub(0.05)))
+  const sigil = mix(paint, vec3(1.7, 1.3, 2.4), flash.mul(edge(wheel)))
+  const sigilAlpha = edge(wheel.add(0.075)).mul(kept)
 
   // The band: a hard bright lip with a soft wake below it.
   const h = uv().y
@@ -207,7 +196,7 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
       }
     }
 
-    // The eye: stamped large by the cue, cracked, then small and quiet while the jinx lasts.
+    // The swirl: stamped large by the cue, cracked, then small and quiet while the jinx lasts.
     slot.shown += ((slot.jinxed && slot.jinx >= JINX ? 1 : 0) - slot.shown) * damp(8)
     const spin = calm.matches ? 0 : clock.time
     if (slot.jinx < JINX) {

@@ -3,28 +3,18 @@
 .hands[hidden] { display: none; }
 .hands canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
 
-/* The ruin's own stone and brass, big enough to hit without looking. */
-.hold-guard {
-  position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  display: none;
-  width: 84px;
-  height: 84px;
-  padding: 0;
-  border: 4px solid #0c0820;
-  border-radius: 50%;
-  background: #2a2146;
-  box-shadow: inset 0 0 0 3px #e8b04a, inset 0 9px 0 #54447f;
-  color: #f2e6cf;
-  touch-action: none;
-}
-.lefty .hold-guard { left: auto; right: max(14px, env(safe-area-inset-right)); }
+/* The floor glows, and the names of the spells stand on it. */
+.hands::before { content: ''; position: absolute; inset: auto 0 0; height: 170px; pointer-events: none; background: linear-gradient(to top, rgb(8 6 15 / .72), rgb(8 6 15 / .45) 45%, transparent); }
+@media (max-aspect-ratio: 1/1) { .hands::before { height: 300px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .hands::before { height: 110px; } }
+
+/* Big enough to hit without looking. */
+.hold-guard { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); display: none; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%; color: var(--light); background: rgb(8 6 15 / .5); box-shadow: inset 0 0 0 2px var(--dim); touch-action: none; }
+.lefty .hold-guard { left: auto; right: max(16px, env(safe-area-inset-right)); }
 .hands.touch .hold-guard { display: block; }
-.hold-guard svg { position: absolute; inset: 17px; fill: currentColor; }
+.hold-guard svg { position: absolute; inset: 26px; fill: currentColor; }
 /* A finger covers it, so a wider ring has to say that it is held. */
-.hold-guard::after { content: ''; position: absolute; inset: -14px; border: 5px solid #7fe3ff; border-radius: 50%; opacity: 0; transform: scale(.8); transition: opacity .08s, transform .08s; }
-.hold-guard.held { color: #7fe3ff; transform: scale(.95); }
-.hold-guard.held::after { opacity: 1; transform: none; }
-.hold-guard:focus-visible { outline: 3px solid #f2e6cf; outline-offset: 4px; }
-@media (prefers-reduced-motion: reduce) { .hold-guard::after { transition: none; } }
+.hold-guard::after { content: ''; position: absolute; inset: -14px; border: 3px solid var(--light); border-radius: 50%; opacity: 0; transition: opacity .08s; }
+.hold-guard.held { color: var(--night); background: var(--light); }
+.hold-guard.held::after { opacity: 1; }
+.hold-guard:focus-visible { outline: 3px solid var(--light); outline-offset: 4px; }
