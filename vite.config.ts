@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
   if (crazy || process.env.RENDER_SERVICE_TYPE === 'static') process.env.VITE_RELAY ||= 'https://runeclash-relay.onrender.com'
 
   return {
+    // A database takes seconds to start on a busy computer.
+    test: { testTimeout: 30_000, hookTimeout: 30_000 },
     // CrazyGames serves the game from a folder of its own.
     base: crazy ? './' : '/',
     build: { outDir: crazy ? 'dist-crazygames' : 'dist', rollupOptions: { input: crazy ? ['index.html'] : ['index.html', 'admin/index.html'] } },

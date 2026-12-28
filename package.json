@@ -9,7 +9,7 @@
     "build:crazygames": "tsc --noEmit && vite build --mode crazygames",
     "preview": "vite preview",
     "play": "vite build && vite preview --host",
-    "test": "vitest run --testTimeout=30000"
+    "test": "vitest run"
   },
   "dependencies": {
     "jose": "^6.3.1",
