@@ -25,6 +25,7 @@ const fresh = () => `10.1.${addresses >> 8}.${addresses++ & 255}`
 async function serve(built: Accounts) {
   const handle = answerer(built.routes)
   const up = createServer((request, response) => handle(request, response, () => response.end()))
+  up.keepAliveTimeout = 120_000
   await new Promise<void>((done) => up.listen(0, '127.0.0.1', done))
   return up
 }

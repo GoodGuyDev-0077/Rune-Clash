@@ -21,7 +21,7 @@ const icon = (path: string, cls = '', color = 'currentColor') =>
 /** The small screen on every button that plays an ad. */
 const AD = icon('M4 10H60V54H4ZM25 21V43L44 32Z', 'rc-ad')
 /** Names come from other players and other data: never as markup. */
-const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+export const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 // ---- words ----
 
@@ -55,11 +55,24 @@ export const TWISTS: Record<Twist, string> = {
   gauntlet: 'Two opponents, one after the other. Your health carries over.',
 }
 
-const rankName = (rating: number) => {
+export const rankName = (rating: number) => {
   const { name, step } = rankOf(rating)
   return step ? `${name} ${'I'.repeat(step)}` : name
 }
 const clockText = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
+/** A line of news with a clock, over a bar that fills. */
+export const status = (text: string) => `<p class="wa-line"><span class="rc-status" role="status">${text}</span><time></time></p><div class="ui-bar" role="progressbar" aria-label="Waiting"></div>`
+/** Shows in there that the arena has been waking for so many seconds. */
+export function waking(el: Element, seconds: number): void {
+  el.querySelector('time')!.textContent = clockText(seconds)
+  // Nobody can tell how far the relay is, so the bar follows the usual minute and slows down towards the end.
+  el.querySelector<HTMLElement>('.ui-bar')!.style.setProperty('--done', String(1 - Math.exp(-seconds / 25)))
+  const news = !navigator.onLine ? 'You are offline. Check your connection.'
+    : seconds < 90 ? 'Waking the arena. This takes about a minute.' : 'It is slow to wake today. Still trying…'
+  const line = el.querySelector('.rc-status')!
+  if (line.textContent !== news) line.textContent = news // or screen readers would say it every second
+}
 /** How full the experience bar is within a level, 0 to 1. */
 const share = (xp: number, level: number) => (level >= MAX_LEVEL ? 1 : (xp - xpFor(level)) / (xpFor(level + 1) - xpFor(level)))
 
@@ -95,7 +108,8 @@ function load(): Settings {
 
 // ---- screens ----
 
-export function createScreens(root: HTMLElement, onSettings: (settings: Settings) => void, openBook: () => Promise<void>): Screens {
+/** refresh: the account, or what it brought, has changed. */
+export function createScreens(root: HTMLElement, onSettings: (settings: Settings) => void, openBook: () => Promise<void>): Screens & { refresh(): void } {
   const settings = load()
 
   // <dialog> traps focus, closes on Escape and returns focus by itself.
@@ -247,9 +261,12 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     const arts = Object.values(ARTS).filter((a) => met.includes(a.id))
     return `${picture(arts[Math.floor(Math.random() * arts.length)])}<div class="ui-scrim"></div><div class="wa-box">${words}</div>`
   }
-  const status = (text: string) => `<p class="wa-line"><span class="rc-status" role="status">${text}</span><time></time></p><div class="ui-bar" role="progressbar" aria-label="${text}"></div>`
 
   let together = false
+  /** Brings the title up to date while it is open. */
+  let refreshTitle = () => {}
+  /** Where the player went from the title, to find the keyboard there again. */
+  let went = ''
   /** The progress the title was last shown with. It is changed in place, so it stays true. */
   let me: Progress | null = null
   /** The story battle that was announced last, for the pages it brings. */
@@ -258,18 +275,25 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
 
   return {
     settings,
+    refresh: () => refreshTitle(),
     get paused() {
       return !pauseButton.hidden && !together && isOpen()
     },
-    async menu(progress, gift) {
+    async menu(progress, gift, account) {
       me = progress
       battleNow = null
       const next = BATTLES.at(progress.won)
       const offer = `${AD}${GIFT} ink for an ad`
       const line = (attributes: string, text: string) => `<button type="button" class="ti-line" ${attributes}>${text}</button>`
       let el: HTMLElement
+      let answered = false
       const refresh = () => {
+        const { me } = account
+        el.querySelector('.ti-name')!.textContent = me?.name ?? validName(portal.name) ?? progress.name
+        // Until the server answers, nobody knows whether they are signed in.
+        el.querySelector<HTMLElement>('.ti-sign')!.hidden = !portal.passwords || !(me ? me.guest : answered)
         el.querySelector('.ti-level')!.innerHTML = `<span>Level ${levelOf(progress.xp)}</span><span>${progress.ink} ink</span>`
+        el.querySelector('.ti-rank')!.textContent = rankName(progress.rating)
         el.querySelector<HTMLElement>('.ti-new')!.hidden = !growthWaiting(progress)
       }
       const asked = ask('title', 'Runeclash', `
@@ -279,17 +303,27 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           ${next ? line('data-first data-choice="next"', `${progress.won ? 'Continue' : 'Begin'}<small>${progress.won ? esc([...new Set(next.foes.map((f) => f.name))].join(' and ')) : ''}</small>`)
             : line('data-first data-choice="map"', 'Story<small>Every battle, now on Hard</small>')}
           ${next?.chapter ? line('data-choice="map"', 'Chapters') : ''}
-          ${line('data-choice="ranked"', `Ranked<small class="ti-rank">${rankName(progress.rating)}</small>`)}
+          ${line('data-choice="ranked"', 'Ranked<small class="ti-rank"></small>')}
           ${line('data-choice="friend"', 'Duel a friend')}
+          ${line('data-choice="board"', 'Leaderboard')}
           ${line('data-choice="book"', 'Grimoire<i class="ti-new" role="img" aria-label="Upgrades wait"></i>')}
           ${line('data-open="settings"', 'Settings')}
           ${line('data-open="help"', 'Help')}
           ${gift ? line('data-gift', offer) : ''}
           <p class="ti-gift" role="status"></p>
         </div>
-        <p class="ti-level"></p>`, undefined, () => refresh())
+        <div class="ti-me">
+          <button type="button" class="ti-account" data-choice="account"><span class="ti-name"></span> <small class="ti-sign">Sign in</small><span class="sr-only">, your account</span></button>
+          <p class="ti-level"></p>
+        </div>`, undefined, () => refresh())
       el = one('.rc-title')
+      refreshTitle = refresh
       refresh()
+      if (went === 'board' || went === 'account') el.querySelector<HTMLElement>(`[data-choice="${went}"]`)!.focus({ preventScroll: true })
+      if (!account.me) void account.reach(90).then((yes) => {
+        answered = yes
+        refresh()
+      })
       const claim = el.querySelector<HTMLButtonElement>('[data-gift]')
       claim?.addEventListener('click', async () => {
         claim.disabled = true
@@ -304,7 +338,8 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         refresh()
         el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
       })
-      const answer = await asked
+      const answer = went = await asked
+      refreshTitle = () => {}
       return answer === 'next' ? { battle: next!, hard: false } : (answer as Exclude<Choice, object>)
     },
     lobby(friend, code, invited) {
@@ -337,13 +372,8 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       friend.changed()
 
       const tick = () => {
-        el.querySelector('time')!.textContent = clockText(seconds)
-        // Nobody can tell how far the relay is, so the bar follows the usual minute and slows down towards the end.
-        el.querySelector<HTMLElement>('.ui-bar')!.style.setProperty('--done', String(1 - Math.exp(-seconds / 25)))
-        const news = !navigator.onLine ? 'You are offline. Check your connection.'
-          : seconds < 90 ? 'Waking the arena. This takes about a minute.' : 'It is slow to wake today. Still trying…'
-        const line = el.querySelector('.rc-status')!
-        if (asleep && line.textContent !== news) line.textContent = news // or screen readers would say it every second
+        if (asleep) waking(el, seconds)
+        else el.querySelector('time')!.textContent = clockText(seconds)
         seconds++
       }
       tick()
@@ -398,20 +428,35 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       })
       return asked
     },
-    async search(progress, seconds, found) {
+    async search(progress, seconds, found, awake) {
       me = progress
       const asked = ask('lobby rc-asleep', 'Looking for an opponent',
-        waiting(`${status('Looking for an opponent')}<div class="rc-list">${button('data-choice="back" data-first', 'Cancel', 'quiet')}</div>`), found)
+        waiting(`${status('')}<div class="rc-list">${button('data-choice="back" data-first', 'Cancel', 'quiet')}</div>`), found)
       const el = one('.rc-lobby')
       let passed = 0
+      let asleep = true
       const tick = () => {
+        if (asleep) return waking(el, passed++)
         el.querySelector('time')!.textContent = clockText(passed)
         el.querySelector<HTMLElement>('.ui-bar')!.style.setProperty('--done', String(Math.min(1, passed / seconds)))
         passed++
       }
       tick()
-      const timer = setInterval(tick, 1000)
-      return asked.finally(() => clearInterval(timer))
+      let timer = setInterval(tick, 1000)
+      let over = false
+      awake.then(() => {
+        if (over) return
+        asleep = false
+        passed = 0
+        el.querySelector('.rc-status')!.textContent = 'Looking for an opponent'
+        clearInterval(timer) // or the first second would be a short one
+        tick()
+        timer = setInterval(tick, 1000)
+      }, () => {}) // whoever called aborts found then
+      return asked.finally(() => {
+        over = true
+        clearInterval(timer)
+      })
     },
     async matched(you, them) {
       const side = ({ name, level, rating }: Opponent, bot = false) => `<div><h2 class="mo-name">${esc(name)}</h2><p>${rankName(rating)}, level ${level}${bot ? '. A bot, standing in.' : ''}</p></div>`
@@ -458,7 +503,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           </div>
         </div>`)) as 'ink' | 'ad' | 'no'
     },
-    async result({ outcome, name, facts, mode, earned, xp, rating, double }) {
+    async result({ outcome, name, facts, mode, earned, xp, rating, note, double }) {
       const won = outcome === 'win'
       const before = levelOf(xp.before)
       const after = levelOf(xp.after)
@@ -482,6 +527,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
             <div class="ui-bar" role="progressbar" aria-label="Experience"></div>
             <p><span>Ink${earned.firstWin ? ', doubled for today’s first win' : ''}</span><b class="mo-ink">+${earned.ink}</b></p>
             ${rating ? `<p><span class="${promoted ? 'mo-new' : ''}">${rankName(rating.after)}</span><b>${change < 0 ? '−' : '+'}${Math.abs(change)}</b></p>` : ''}
+            ${note ? `<p class="mo-why">${esc(note)}</p>` : ''}
             ${torn.length ? `<p><span>${torn.length > 1 ? 'Choose a new page' : 'New page'}</span><span class="mo-new">${torn.join(', ')}</span></p>` : ''}
           </div>
           <div class="rc-list">

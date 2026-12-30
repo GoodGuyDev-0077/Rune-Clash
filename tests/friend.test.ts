@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
+import type { Ranked } from '../server/ranked.ts'
 import { relay } from '../server/relay.ts'
 import { callFriend, findOpponent, type Friend, type Hand } from '../src/friend.ts'
 import { IDLE, newFight, NO_POWER, type Power } from '../src/rules/fight.ts'
@@ -19,11 +20,21 @@ vi.stubGlobal('WebSocket', class extends WebSocket {
 const hand = (spell: string, more: Partial<Hand> = {}): Hand =>
   ({ book: [spell], ready: false, name: newName(), level: 1, rating: START_RATING, power: NO_POWER, ...more })
 
+/** Lets everybody with a ticket called rating_level in, and never has anything to say. */
+const ladder: Ranked = {
+  routes: {},
+  redeem: async (ticket) => {
+    const [rating, level] = ticket.split('_').map(Number)
+    return rating ? { id: rating, side: { ...hand('ember', { rating, level }) } } : null
+  },
+  umpire: () => ({ hear: () => true, gone: () => false }),
+}
+
 let port = 0
 let awake: { server: Server; line: ReturnType<typeof relay> } | null = null
 async function wake(): Promise<void> {
   const server = createServer()
-  awake = { server, line: relay(server) }
+  awake = { server, line: relay(server, ladder) }
   await new Promise<void>((up) => server.listen(port, '127.0.0.1', up))
   port = (server.address() as AddressInfo).port
 }
@@ -120,22 +131,25 @@ test('hands that no mage can have are refused, and that is nobody leaving', asyn
 test('two strangers find each other, also when the relay was asleep, and whoever gives up gets null', async () => {
   await sleep()
   const over = new AbortController()
-  const me = { rating: START_RATING, level: 1 }
-  const both = [findOpponent(me, over.signal), findOpponent({ rating: START_RATING + 50, level: 2 }, over.signal)]
+  let asked = 0
+  const me = async () => ['bad', null, '1000_1'][Math.min(2, asked++)] // refused, then none at all, then a good one: every try asks again
+  const both = [findOpponent(me, over.signal), findOpponent(async () => '1050_2', over.signal)]
   const alone = new AbortController()
-  const nobody = findOpponent({ rating: 5000, level: 30 }, alone.signal)
+  const nobody = findOpponent(async () => '5000_30', alone.signal)
   await new Promise((r) => setTimeout(r, 1500)) // refused at least once
   await wake()
-  const [code, same] = await Promise.all(both)
-  expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/)
-  expect(same).toBe(code)
-  const pair = [callFriend(code!, hand('fireball'), 'Your opponent'), callFriend(code!, hand('ember'), 'Your opponent')]
+  const [one, two] = await Promise.all(both)
+  expect(one!.code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/)
+  expect(two!.code).toBe(one!.code)
+  expect(two!.key).not.toBe(one!.key)
+  const pair = [one!, two!].map(({ code, key }, i) => callFriend(code, hand(['fireball', 'ember'][i]), 'Your opponent', key))
   await meet(pair)
   pair.forEach((p) => p.hangUp())
 
   alone.abort()
   expect(await nobody).toBe(null)
   expect(await findOpponent(me, AbortSignal.abort())).toBe(null)
+  await expect(findOpponent(async () => { throw new Error('You are banned') }, over.signal)).rejects.toThrow('banned')
   await sleep()
   const asleep = new AbortController()
   const waiting = findOpponent(me, asleep.signal)

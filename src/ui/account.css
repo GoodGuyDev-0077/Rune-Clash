@@ -1,0 +1,97 @@
+/* The leaderboard and the account: words on the live scene. Every class starts with ac-. */
+.ac-screen { padding-inline: var(--edge); align-items: flex-start; outline: none; }
+.ac-screen > :not(.ui-scrim) { position: relative; }
+.ac-screen .ui-scrim { background: linear-gradient(to right, rgb(8 6 15 / .9), rgb(8 6 15 / .76) 48%, transparent 82%); }
+.ac-back { flex: none; margin-left: -18px; }
+.ac-back[hidden] { display: none; }
+.ac-screen :is(h1, tbody) { outline: none; }
+/* Kept in place while empty, so that screen readers hear what appears in it. */
+.ac-wait { display: grid; gap: 10px; width: 100%; max-width: 520px; }
+.ac-wait .wa-line { font-size: 18px; }
+.ac-wait .ui-bar::after { transition: transform 1s linear; }
+.ac-wait:not(.ac-on) :is(time, .ui-bar) { display: none; }
+.ac-wait:not(.ac-on) { position: absolute; }
+
+/* ---- leaderboard ---- */
+.ac-board { gap: 10px; }
+.ac-board h1 { font: 700 48px/1 var(--title); }
+.ac-news:empty { display: none; }
+.ac-news { max-width: 620px; text-wrap: pretty; }
+.ac-board table { --columns: 44px minmax(0, 1fr) 130px 70px 60px 60px; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; width: min(680px, 100%); font-variant-numeric: tabular-nums; }
+.ac-board table[hidden] { display: none; }
+/* All three keep room for the same scrollbar, or their columns would not meet. */
+.ac-board :is(thead, tbody, tfoot) { display: block; flex: none; overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.ac-board tbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ac-board tbody:focus-visible { box-shadow: inset 0 1px var(--light); }
+.ac-board tr { position: relative; display: grid; grid-template-columns: var(--columns); align-items: center; gap: 12px; min-height: 40px; padding-left: 14px; }
+.ac-board :is(td, th) { padding: 0; font-weight: 500; text-align: right; color: var(--dim); }
+.ac-board tbody th, .ac-board tfoot th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--light); }
+.ac-board :is(th:nth-child(2), tr > th[scope='row'], .ac-rank) { text-align: left; }
+.ac-board small { display: none; font-size: 16px; color: var(--dim); }
+.ac-board thead { font-size: 16px; border-bottom: 1px solid var(--line); }
+.ac-board tfoot:not(:empty) { border-top: 1px solid var(--line); }
+.ac-you :is(td, th) { font-weight: 700; color: var(--light); }
+.ac-you::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--gold); }
+.ac-you td:first-child { color: var(--gold); }
+
+/* ---- account ---- */
+.ac-scroll { flex: 1; min-height: 0; width: min(440px, 100%); display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: none; }
+.ac-body { display: flex; flex-direction: column; gap: 14px; margin-block: auto; padding-bottom: 8px; }
+.ac-body h1 { font: 700 32px/1.15 var(--text); }
+.ac-body h1.ac-name { font: 700 clamp(44px, 5vw, 64px)/1 var(--title); overflow-wrap: anywhere; }
+.ac-body p { color: var(--dim); text-wrap: pretty; }
+.ac-body .ac-loss, .ac-body .rc-status { color: var(--light); }
+.ac-body form { display: flex; flex-direction: column; gap: 14px; }
+.ac-body p:empty { display: none; }
+.ac-field { min-width: 0; }
+.ac-field > div { display: flex; border-bottom: 1px solid var(--line); }
+.ac-field > div:focus-within { border-color: var(--gold); }
+.ac-field > div:has([aria-invalid]) { border-color: var(--bad); }
+.ac-field input { flex: 1; min-width: 0; box-sizing: border-box; height: 44px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--light); font: 500 20px/1 var(--text); outline: none; }
+/* Browsers paint a field they have filled in. */
+.ac-field input:autofill { -webkit-text-fill-color: var(--light); caret-color: var(--light); transition: background-color 1s 99999s; }
+.ac-field [data-show] { min-width: 52px; min-height: 44px; font-size: 16px; color: var(--dim); text-align: right; }
+.ac-field p { margin-top: 5px; font-size: 16px; line-height: 1.25; }
+.ac-body .ac-wrong { color: var(--bad); }
+.ac-field:has(.ac-wrong:not(:empty)) #ac-password-hint { display: none; } /* it says the same */
+.ac-foot button:disabled { opacity: .4; }
+.ac-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ac-foot { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 4px; font-size: 16px; }
+.ac-foot > * { min-height: 44px; line-height: 44px; color: var(--dim); text-decoration: none; }
+.ac-screen a { outline: none; }
+.ac-screen :is(.ac-foot > *, [data-show]):is(:hover, :focus-visible) { color: var(--light); }
+.ac-screen :is(.ac-foot > *, [data-show]):focus-visible { box-shadow: inset 0 -2px var(--gold); }
+/* Longer than the code of a duel. */
+.ac-body .rc-code { font-size: clamp(22px, 6.4vw, 32px); line-height: 1.2; letter-spacing: .04em; overflow-wrap: anywhere; }
+
+/* ---- upright ---- */
+@media (max-aspect-ratio: 4/5) {
+  .ac-screen { padding-inline: 20px; }
+  .ac-screen .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .9), rgb(8 6 15 / .74)); }
+  .ac-account .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .94) 40%, rgb(8 6 15 / .3)); }
+  .ac-body { margin-bottom: 0; }
+}
+@media (max-width: 600px) {
+  .ac-board table { --columns: 36px minmax(0, 1fr) 46px 36px 36px; }
+  .ac-board tr { gap: 8px; min-height: 54px; padding-left: 6px; }
+  .ac-board thead tr { min-height: 36px; }
+  .ac-board .ac-rank { display: none; }
+  .ac-board small { display: block; line-height: 1.1; }
+}
+/* ---- low screens ---- */
+@media (max-height: 560px) {
+  .ac-screen { padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
+  .ac-board { gap: 4px; }
+  .ac-board h1 { font-size: 36px; }
+  .ac-body, .ac-body form { gap: 10px; }
+  .ac-body h1 { font-size: 26px; }
+}
+/* Lying phones: the title beside the way back, and the fields side by side. */
+@media (max-height: 500px) and (min-aspect-ratio: 5/4) {
+  .ac-screen .ui-scrim { background: linear-gradient(to right, rgb(8 6 15 / .9), rgb(8 6 15 / .8) 78%, transparent); }
+  .ac-board > h1:not(.ui-scrim) { position: absolute; top: max(12px, env(safe-area-inset-top)); left: calc(var(--edge) + 84px); }
+  .ac-scroll { width: min(620px, 100%); }
+  .ac-body form { flex-direction: row; flex-wrap: wrap; column-gap: 28px; }
+  .ac-body form > .ac-field { flex: 1 1 160px; }
+  .ac-body form > :not(.ac-field) { flex-basis: 100%; }
+}

@@ -90,7 +90,7 @@ export type DuelReport = {
   GET    /api/leaderboard                      → Board     me is null without a token
   POST   /api/ranked/ticket { build: string }  → Ticket    to stand in line: /match/<ticket> on the WebSocket
   POST   /api/ranked/bot    { build: string }  → BotDuel   nobody came. From now on it is a loss, until its moves arrive
-  POST   /api/ranked/bot/:id { moves: number[] } → Rated
+  POST   /api/ranked/bot/:id { moves: number[] } → Rated    [input, times, input, times, ...], or [] to give up
 */
 export type BoardRow = { place: number; name: string; rating: number; level: number; wins: number; duels: number; you: boolean }
 /** top: the best hundred. me: the player's own row, also when it is among them. */

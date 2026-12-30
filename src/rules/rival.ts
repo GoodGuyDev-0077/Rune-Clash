@@ -55,6 +55,18 @@ export function styleAt(skill: number): Style {
 
 const DRAW: Record<Weight, number> = { quick: 0.4 * RATE, normal: 0.8 * RATE, grand: 1.4 * RATE }
 
+/**
+ * About share ** seconds. Engines may round ** in their own way, and the server has to reach the same decision as every browser:
+ * so this has nothing but + - * and /, which are exact everywhere. Whole seconds are right, and between them it is off by less than 1% for any patience a mage has.
+ */
+export function fade(share: number, seconds: number): number {
+  let left = 1
+  for (; seconds >= 1; seconds--) left *= share
+  const lost = 1 - share
+  // The first three steps of the binomial series.
+  return left * (1 - seconds * lost * (1 + ((1 - seconds) * lost) / 2 * (1 + ((2 - seconds) * lost) / 3)))
+}
+
 export function createRival(style: Style, seed: number): (fight: Fight, side: Side) => Input {
   let state = seed | 0
   const random = () => {
@@ -88,7 +100,7 @@ export function createRival(style: Style, seed: number): (fight: Fight, side: Si
       const done = Math.max(now + drawTime(spell), me.casting?.until ?? 0)
       const wait = Math.max(0, me.ready[page] - done, (spell.mana * RATE - me.mana) / manaRate(me) - (done - now))
       waits[page] = wait
-      let score = style[spell.weight] * style.patience ** (wait / RATE)
+      let score = style[spell.weight] * fade(style.patience, wait / RATE)
       if (me.focus === FULL && spell.weight !== 'quick') score *= 1.5
       if (spell.type === 'ward') {
         if (me.ward && me.ward.until > done) return 0

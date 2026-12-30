@@ -3,23 +3,26 @@ import '@fontsource/alegreya-sans/latin-700.css'
 import '@fontsource/alegreya-sans/latin-800.css'
 import './ui/theme.css' // before the screens, which build on it
 import { Timer } from 'three/webgpu'
+import { createAccount } from './account.ts'
 import { createSound } from './audio.ts'
+import { botDuel } from './bot.ts'
 import { callFriend, codeIn, findOpponent, newCode, wakeRelay, type Friend } from './friend.ts'
 import { portal } from './portal.ts'
 import { newFight, revive, step, type Fight, type FightEvent, type Input } from './rules/fight.ts'
 import { earn, firstWin, GIFT, levelOf, powerAt, powerOf, revivePrice } from './rules/growth.ts'
 import { BATTLES, HARD, type Battle, type Foe } from './rules/ladder.ts'
-import { rated, skillAt } from './rules/rank.ts'
-import { createRival, styleAt, type Style } from './rules/rival.ts'
+import { createRecorder, openBotDuel } from './rules/replay.ts'
+import { createRival, type Style } from './rules/rival.ts'
 import { RATE, spellOf } from './rules/spells.ts'
-import { loadProgress, newName, saveProgress, validName } from './save.ts'
+import { loadProgress, saveProgress } from './save.ts'
 import { clock, tick, wait } from './scene/clock.ts'
 import { createDirector } from './scene/director.ts'
 import { createMage } from './scene/mage.ts'
 import { createStage } from './scene/stage.ts'
 import { createVfx } from './scene/vfx.ts'
 import { STORY } from './story.ts'
-import { PLAYER_X, RIVAL_X, type Facts, type Line, type Mage, type Mode, type Next, type Opponent, type Report, type Settings } from './types.ts'
+import { PLAYER_X, RIVAL_X, type Facts, type Line, type Mage, type Mode, type Next, type Report, type Settings } from './types.ts'
+import { createAccountScreens } from './ui/account.ts'
 import { createGrimoire } from './ui/grimoire.ts'
 import { createHands } from './ui/hands.ts'
 import { createHud, ready, showFatal } from './ui/hud.ts'
@@ -31,6 +34,9 @@ const LOW_HEALTH = 0.3
 const STALLED = 0.5
 /** Seconds to look for a ranked opponent before a bot steps in, and for the one found to turn up. */
 const SEARCH = 20
+/** Seconds a sleeping server gets to wake up first, and seconds to wait for its verdict after a duel. */
+const WAKING = 90
+const PATIENCE = 8
 const TURN_UP = 8
 /** Seconds a ranked opponent may be silent before the duel is called off, and the player may be away before it is lost. */
 const SILENT = 20
@@ -39,7 +45,8 @@ const AWAY = 12
 const OFFER_GAP = 180
 
 type Outcome = Report['outcome']
-type Played = { outcome: Outcome; facts: Facts; health: number }
+/** percent: of the health that is left. */
+type Played = { outcome: Outcome; facts: Facts; health: number; percent: number }
 type Advance = (read: () => Input, show: (fight: Fight, events: FightEvent[]) => void) => Fight
 
 declare global {
@@ -59,6 +66,8 @@ async function start(): Promise<void> {
   await portal.open()
   const progress = loadProgress()
   saveProgress(progress) // or a new player would get another name on every visit
+  const account = createAccount()
+  account.open(progress)
   const [first] = (BATTLES.at(progress.won) ?? BATTLES[0]).foes
   let parts = 0
   const part = <T>(work: Promise<T>) => work.finally(() => loaded(++parts * 0.18))
@@ -83,9 +92,10 @@ async function start(): Promise<void> {
   const hands = createHands(root)
   const book = createGrimoire(root, sound)
   const story = createStory(root)
+  const people = createAccountScreens(root, account, progress)
   const director = createDirector({ stage, vfx, hud, sound, mages })
   const hand = () => ({
-    book: progress.equipped, name: validName(portal.name) ?? progress.name, level: levelOf(progress.xp), rating: progress.rating, power: powerOf(progress),
+    book: progress.equipped, name: progress.name, level: levelOf(progress.xp), rating: progress.rating, power: powerOf(progress),
   })
   const browse = async () => {
     stage.shot('book')
@@ -100,6 +110,7 @@ async function start(): Promise<void> {
   }
   const screens = createScreens(root, apply, browse)
   apply(screens.settings)
+  account.changed = () => { screens.refresh(); people.refresh() }
   portal.changed = () => apply(screens.settings)
 
   for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, () => sound.unlock(), true)
@@ -149,7 +160,9 @@ async function start(): Promise<void> {
       pose('fight') // the pages can be changed there, and the book moves the camera
     }
     count('duel', `duel-${battle.id}`)
+    const began = performance.now()
     const played = await meetAll(battle, hard)
+    note('story', played, began, battle, hard)
     if (!played) return 'left'
     const { outcome } = played
     const level = Math.max(...battle.foes.map((f) => f.level)) + (hard ? HARD : 0)
@@ -198,7 +211,7 @@ async function start(): Promise<void> {
       const style: Style = hard ? { ...foe.style, react: Math.round(foe.style.react * 0.8), fizzle: foe.style.fizzle / 2 } : foe.style
       const fight = newFight([progress.equipped, pages], { powers: [powerOf(progress), powerAt(level, pages)], twist, start: played?.health })
       const lesson = kind === 'lesson' ? story.lesson() : null
-      const advance = local(fight, style, lesson?.see)
+      const advance = local(fight, createRival(style, Math.floor(Math.random() * 2 ** 31)), lesson?.see)
       for (;;) {
         played = await play(foe.name, advance, facts, { veiled: twist === 'veiled', rival: foe })
         if (played?.outcome !== 'lose' || !canRise) break
@@ -224,13 +237,12 @@ async function start(): Promise<void> {
   }
 
   /** The computer plays the other side. A fixed step keeps every computer's fight identical, whatever its frame rate. */
-  function local(fight: Fight, style: Style, see?: (fight: Fight, events: FightEvent[]) => void): Advance {
-    const think = createRival(style, Math.floor(Math.random() * 2 ** 31))
+  function local(fight: Fight, think: ReturnType<typeof createRival>, see?: (fight: Fight, events: FightEvent[]) => void, note = (input: Input) => input): Advance {
     let owed = 0
     return (read, show) => {
       owed += clock.dt * RATE
       for (; owed >= 1 && fight.outcome === null; owed--) {
-        const events = step(fight, [read(), think(fight, 1)])
+        const events = step(fight, [note(read()), think(fight, 1)])
         show(fight, events)
         see?.(fight, events)
       }
@@ -247,105 +259,116 @@ async function start(): Promise<void> {
   async function duelRanked(): Promise<Next | 'left'> {
     const over = new AbortController()
     const found = new AbortController()
-    const limit = setTimeout(() => over.abort(), SEARCH * 1000)
-    const looking = findOpponent({ rating: progress.rating, level: levelOf(progress.xp) }, over.signal).then(async (code) => {
-      const line = code ? await turnUp(code) : null
-      found.abort('')
-      return line
-    })
-    const answer = await screens.search(progress, SEARCH, found.signal)
-    clearTimeout(limit)
+    let refused = ''
+    const awake = account.reach(WAKING)
+    const looking = awake.then(async (there) => {
+      if (!there) return null
+      setTimeout(() => over.abort(), SEARCH * 1000)
+      const room = await findOpponent(account.ticket, over.signal)
+      return room && turnUp(room)
+    }).catch((error: Error) => {
+      refused = error.message // banned, or this page is older than the server's rules
+      return null
+    }).finally(() => found.abort(''))
+    const answer = await screens.search(progress, SEARCH, found.signal, awake)
     over.abort()
     if (answer === 'back') {
       void looking.then((line) => line?.hangUp())
       return 'left'
     }
-
-    const me: Opponent = { ...hand() }
     const line = friend = await looking
-    const bot = !line
-    const level = Math.max(1, me.level)
-    const them: Opponent = line ? { ...line.theirs! } : { name: `${newName()}`, level, rating: me.rating }
-    const pages = bot ? packed() : line!.theirs!.book
-    const mage = bot ? BATTLES[Math.floor(Math.random() * (BATTLES.length - 1))].foes[0].mage : 'friend'
-    await summon({ name: them.name, mage, echo: null })
-    pose('fight')
-    // Whoever leaves in the middle has lost: it is written down before the first blow and corrected after the last.
-    const before = progress.rating
-    const settle = (outcome: Outcome | null) => {
-      progress.rating = outcome ? rated(before, them.rating, outcome, bot) : before
-      saveProgress(progress)
+    if (refused) {
+      await screens.notice(refused)
+      return 'left'
     }
-    await screens.matched(me, { ...them, bot, mage })
-    settle('lose')
-    count('duel', 'duel-ranked', bot ? 'duel-bot' : 'duel-stranger')
-    let played: Played | null
-    const facts: Facts = { seconds: 0, parries: 0, perfects: 0 }
-    if (line) {
-      clock.shared = true
-      let news = ''
-      const callOff = (why: string) => { news = why; line.hangUp(true) }
-      // Behind another tab the game stands still, and the opponent would wait for nothing.
-      let away: ReturnType<typeof setTimeout>
-      const hidden = () => {
-        clearTimeout(away)
-        if (document.hidden) away = setTimeout(() => { gone = true; line.hangUp() }, AWAY * 1000)
-      }
-      let gone = false
-      document.addEventListener('visibilitychange', hidden)
-      hidden() // they may have been away since before the match was found
-      const slow = setTimeout(callOff, SILENT * 1000, 'Your opponent didn’t get ready, so this duel doesn’t count.')
-      line.show({ ...hand(), ready: true })
-      await until(line, () => line.duel !== null)
-      clearTimeout(slow)
-      const begun = line.duel !== null
-      silent = () => callOff('Your opponent stopped answering, so this duel doesn’t count.')
-      played = begun ? await play(them.name, (read, show) => line.advance(clock.realDt * RATE, read, show), facts, { ranked: true, rival: { mage, echo: null } }) : null
-      silent = null
-      document.removeEventListener('visibilitychange', hidden)
-      clearTimeout(away!)
-      if (!played && begun && line.left) played = { outcome: 'win', facts, health: 0 }
-      const broke = !played && !gone && (news || (line.over.aborted && line.over.reason))
-      line.hangUp()
-      friend = null
-      clock.shared = false
-      if (gone && !played) {
-        await screens.notice('You were away for too long, so this duel counts as lost.')
-        return 'left'
-      }
-      if (broke) {
-        settle(null)
-        stage.shot('title')
-        await screens.notice(broke)
-        return 'left'
-      }
-    } else {
-      const fight = newFight([progress.equipped, pages], { powers: [powerOf(progress), powerAt(level, pages)] })
-      played = await play(them.name, local(fight, styleAt(skillAt(before))), facts, { ranked: true, rival: { mage, echo: null } })
-    }
-    if (!played) return 'left'
-    settle(played.outcome)
-    return report(played, them.name, 'ranked', them.level, false, { before, after: progress.rating })
+    return line ? duelStranger(line) : duelBot()
   }
 
-  /** Calls a room the relay named. null when the other one doesn't come. */
-  async function turnUp(code: string): Promise<Friend | null> {
-    const line = callFriend(code, { ...hand(), ready: false }, 'Your opponent')
+  /** Nobody came. The server makes the bot and runs the duel again from the player's moves, to see how it ended. */
+  async function duelBot(): Promise<Next | 'left'> {
+    const me = { ...hand() }
+    const terms = await account.bot() ?? { id: null, ...botDuel(me) }
+    const { id, bot } = terms
+    await summon({ name: bot.name, mage: bot.mage, echo: null })
+    pose('fight')
+    await screens.matched(me, { ...bot, bot: true })
+    count('duel', 'duel-ranked', 'duel-bot')
+    const { fight, think } = openBotDuel(terms)
+    const recorder = createRecorder()
+    const played = await play(bot.name, local(fight, think, undefined, recorder.add), { seconds: 0, parries: 0, perfects: 0 }, { ranked: true, rival: { mage: bot.mage, echo: null } })
+    if (!played) {
+      if (id !== null) void account.finish(id, [])
+      return 'left'
+    }
+    const rated = id === null ? null : await soonOr(account.finish(id, recorder.moves))
+    return report(played, bot.name, 'ranked', bot.level, false, rated,
+      rated ? undefined : id === null ? 'The arena can’t be reached, so this duel doesn’t count for your rank.' : 'Your rank follows as soon as the arena answers.')
+  }
+
+  /** The server watches the duel and decides. Whoever leaves in the middle has lost. */
+  async function duelStranger(line: Friend): Promise<Next | 'left'> {
+    const them = { ...line.theirs! }
+    const rival = { mage: 'friend', echo: null }
+    await summon({ name: them.name, ...rival })
+    pose('fight')
+    await screens.matched({ ...hand() }, { ...them, bot: false, mage: rival.mage })
+    count('duel', 'duel-ranked', 'duel-stranger')
+    clock.shared = true
+    let news = ''
+    const callOff = (why: string) => { news = why; line.hangUp(true) }
+    // Behind another tab the game stands still, and the opponent would wait for nothing.
+    let away: ReturnType<typeof setTimeout>
+    const hidden = () => {
+      clearTimeout(away)
+      if (document.hidden) away = setTimeout(() => { gone = true; line.hangUp() }, AWAY * 1000)
+    }
+    let gone = false
+    document.addEventListener('visibilitychange', hidden)
+    hidden() // they may have been away since before the match was found
+    const slow = setTimeout(callOff, SILENT * 1000, 'Your opponent didn’t get ready, so this duel doesn’t count.')
+    line.show({ ...hand(), ready: true })
+    await until(line, () => line.duel !== null)
+    clearTimeout(slow)
+    const begun = line.duel !== null
+    silent = () => callOff('Your opponent stopped answering, so this duel doesn’t count.')
+    const facts: Facts = { seconds: 0, parries: 0, perfects: 0 }
+    let played = begun ? await play(them.name, (read, show) => line.advance(clock.realDt * RATE, read, show), facts, { ranked: true, rival }) : null
+    silent = null
+    document.removeEventListener('visibilitychange', hidden)
+    clearTimeout(away!)
+    if (!played && begun && line.left) played = { outcome: 'win', facts, health: 0, percent: 0 }
+    const broke = !played && !gone && (news || (line.over.aborted && line.over.reason))
+    const rated = played && await line.rated
+    line.hangUp()
+    friend = null
+    clock.shared = false
+    if (rated) account.rated(rated)
+    else account.refresh()
+    if (played) return report(played, them.name, 'ranked', them.level, false, rated, rated ? undefined : 'This duel doesn’t count for your rank.')
+    if (gone || broke) {
+      stage.shot('title')
+      await screens.notice(broke || 'You were away for too long, so this duel counts as lost.')
+    }
+    return 'left'
+  }
+
+  /** The answer, or null when it takes so long that the player would wonder. */
+  const soonOr = <T>(work: Promise<T>) => Promise.race([work, new Promise<null>((done) => setTimeout(done, PATIENCE * 1000, null))])
+
+  /** Calls a room the server named. null when the other one doesn't come. */
+  async function turnUp({ code, key }: { code: string; key: string }): Promise<Friend | null> {
+    const line = callFriend(code, { ...hand(), ready: false }, 'Your opponent', key)
     const patience = setTimeout(() => line.hangUp(), TURN_UP * 1000)
     await until(line, () => line.theirs !== null)
     clearTimeout(patience)
     return line.over.aborted ? null : line
   }
+
   /** Resolves when it is true, or the line is over. */
   const until = (line: Friend, there: () => boolean) => new Promise<void>((done) => {
     line.changed = () => { if (there() || line.over.aborted) done() }
     line.changed()
   })
-  /** Six pages for a bot, something of everything. */
-  function packed(): string[] {
-    const books = BATTLES.flatMap((b) => b.foes).flatMap((f) => (f.book && f.book.length === 6 ? [f.book] : []))
-    return books[Math.floor(Math.random() * books.length)]
-  }
 
   // ---- a friend ----
 
@@ -370,7 +393,9 @@ async function start(): Promise<void> {
       const { advance } = friend
       count('duel', 'duel-friend')
       const { name, level } = friend.theirs!
+      const began = performance.now()
       const played = await play(name, (read, show) => advance(clock.realDt * RATE, read, show), { seconds: 0, parries: 0, perfects: 0 })
+      note('friend', played, began)
       if (!played || (await report(played, name, 'friend', level, false)) === 'ladder') break
     }
     const news: string = over.reason ?? ''
@@ -458,12 +483,22 @@ async function start(): Promise<void> {
     if (outcome !== 'draw') stage.shot(outcome === 'win' ? 'victory' : 'defeat')
     await wait(0.9)
     facts.seconds += Math.round((fight.tick - from!) / RATE)
-    return { outcome, facts, health: fight.fighters[0].health }
+    const { health, fullHealth } = fight.fighters[0]
+    return { outcome, facts, health, percent: Math.round((100 * health) / fullHealth) }
+  }
+
+  /** For the statistics on the admin page. played: null when they left in the middle. */
+  function note(mode: 'story' | 'friend', played: Played | null, began: number, battle: Battle | null = null, hard = false): void {
+    const { seconds, parries, perfects } = played?.facts ?? { seconds: Math.round((performance.now() - began) / 1000), parries: 0, perfects: 0 }
+    account.report({
+      mode, battle: battle?.id ?? null, hard, outcome: played?.outcome ?? null, seconds, parries, perfects,
+      level: levelOf(progress.xp), book: progress.equipped, health: played?.percent ?? 0,
+    })
   }
 
   let offered = -Infinity
   /** Pays for the duel, saves, and shows it all. level: the opponent's. */
-  async function report({ outcome, facts }: Played, name: string, mode: Mode, level: number, hard: boolean, rating: Report['rating'] = null): Promise<Next> {
+  async function report({ outcome, facts }: Played, name: string, mode: Mode, level: number, hard: boolean, rating: Report['rating'] = null, why?: string): Promise<Next> {
     const earned = { ...earn({ mode, outcome, level, hard }), firstWin: outcome === 'win' && firstWin(progress, today()) }
     if (earned.firstWin) {
       earned.ink *= 2
@@ -481,7 +516,7 @@ async function start(): Promise<void> {
       saveProgress(progress)
       return true
     }
-    return screens.result({ outcome, name, facts, mode, earned, xp, rating, double })
+    return screens.result({ outcome, name, facts, mode, earned, xp, rating, note: why, double })
   }
 
   /** Once a day, for an ad. */
@@ -503,16 +538,21 @@ async function start(): Promise<void> {
 
   addEventListener('hashchange', () => { if (codeIn(location.hash.slice(1))) location.reload() })
   let invited = codeIn(location.hash.slice(1)) ?? portal.invited
+  let told: string | null = null
   for (;;) {
     pose('title')
     sound.music('title')
-    let choice = invited ? 'friend' as const : await screens.menu(progress, gift())
+    const news = account.me?.notice ?? null
+    if (news && news !== told) await screens.notice(news)
+    told = news
+    let choice = invited ? 'friend' as const : await screens.menu(progress, gift(), account)
     if (choice === 'map') {
       const chosen = await story.map(progress)
       if (!chosen) continue
       choice = chosen
     }
-    if (choice === 'friend') {
+    if (choice === 'board' || choice === 'account') await people[choice]()
+    else if (choice === 'friend') {
       await duelFriend(invited)
       invited = null
     } else if (choice === 'ranked') await ranked()

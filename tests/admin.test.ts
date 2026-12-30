@@ -19,6 +19,7 @@ const people = {
 const online = () => ({ rooms: 2, waiting: 1 })
 const handle = answerer(admin(db, people, { key: KEY, online }))
 const server = createServer((request, response) => handle(request, response, () => response.end()))
+server.keepAliveTimeout = 120_000
 let base = ''
 let token = ''
 

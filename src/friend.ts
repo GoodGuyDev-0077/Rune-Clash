@@ -6,6 +6,7 @@ import { MAX_RATING, START_RATING } from './rules/rank.ts'
 import { RATE } from './rules/spells.ts'
 import { spellIds, validName } from './save.ts'
 import type { Opponent } from './types.ts'
+import type { Rated } from './wire.ts'
 
 declare const __BUILD__: string
 
@@ -23,6 +24,8 @@ const RETRY = 1000
 const PATIENCE = 20000
 /** The same while looking for an opponent, which doesn't last much longer than that. */
 const SHORT_PATIENCE = 5000
+/** How long to wait, after the last blow of a ranked duel, for the server to say what it was worth. */
+const VERDICT = 8000
 /** Closes a line that failed. The relay tells the other side that it broke, not that somebody left. */
 const FAILED = 4000
 const PING_GAP = 400
@@ -46,30 +49,40 @@ function ring(path: string, patience: number): WebSocket {
   return socket
 }
 
-/** Waits in line for a ranked opponent. Resolves with the code of the room to meet in, or null once over is aborted. */
-export function findOpponent({ rating, level }: { rating: number; level: number }, over: AbortSignal): Promise<string | null> {
-  return new Promise((found) => {
-    let socket: WebSocket
-    let code: string | undefined
-    const dial = () => {
-      if (over.aborted) return found(null)
-      socket = ring(`/match/${__BUILD__}/${rating}/${level}`, SHORT_PATIENCE)
+/**
+ * Waits in line for a ranked opponent. Resolves with the room to meet in and the key to a seat there, or null once over is aborted.
+ * ticket: asked for a new one for every try. null: there is none right now. Whatever it throws ends the search.
+ */
+export function findOpponent(ticket: () => Promise<string | null>, over: AbortSignal): Promise<{ code: string; key: string } | null> {
+  return new Promise((found, failed) => {
+    let socket: WebSocket | undefined
+    const dial = async () => {
+      if (over.aborted) return
+      const good = await ticket()
+      if (over.aborted) return
+      if (!good) return void setTimeout(again, RETRY)
+      let met = false
+      socket = ring(`/match/${good}`, SHORT_PATIENCE)
       socket.onmessage = ({ data }) => {
-        code = /^!match ([A-HJ-NP-Z2-9]{5})$/.exec(String(data))?.[1]
-        if (code) found(code)
+        const [, code, key] = /^!match ([A-HJ-NP-Z2-9]{5}) ([\w-]{1,64})$/.exec(String(data)) ?? []
+        if (!code) return
+        met = true
+        found({ code, key })
       }
-      socket.onclose = () => { if (!code) setTimeout(dial, RETRY) }
+      socket.onclose = () => { if (!met) setTimeout(again, RETRY) }
     }
-    dial()
+    const again = () => void dial().catch(failed)
     over.addEventListener('abort', () => {
       found(null)
-      socket.close()
+      socket?.close()
     }, { once: true })
+    if (over.aborted) found(null)
+    else again()
   })
 }
 
-/** Keeps calling until the friend is there. After that, a lost line is over for good. who: how sentences for the player begin. */
-export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your opponent' = 'Your friend') {
+/** Keeps calling until the friend is there. After that, a lost line is over for good. who: how sentences for the player begin. key: to a seat in a ranked room. */
+export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your opponent' = 'Your friend', key?: string) {
   const them = who.replace('Y', 'y')
   const line = new AbortController()
   let socket: WebSocket
@@ -78,6 +91,9 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
   let theirs: Hand | null = null
   let duel: Lockstep | null = null
   let trips: number[] = []
+  let patience: ReturnType<typeof setTimeout> | undefined
+  let tell: (result: Rated | null) => void
+  const rated = new Promise<Rated | null>((r) => { tell = r })
 
   const friend = {
     /** Aborted when the line is over, with a sentence for the player as the reason. */
@@ -91,6 +107,11 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
     left: false,
     /** There from the moment both are ready, until the next show(). */
     get duel() { return duel },
+    /**
+     * What a ranked duel was worth, as the server has written it down. null: it doesn't count, or the line was over before the server
+     * had said anything. Comes with the last blow or a little later. Hanging up before that is safe, but then nobody hears it.
+     */
+    rated,
     /** Called when any of the above has changed. */
     changed() {},
     /** Tells the friend what this player brings. */
@@ -105,6 +126,8 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
       attempt(() => {
         const inputs = duel!.advance(ticks, read, show)
         if (inputs.length) send(inputs)
+        // Both have sent all that the server needs by now: neither fight could have ended without the other's inputs.
+        if (duel!.fight.outcome !== null) patience ??= setTimeout(() => tell(null), VERDICT)
       })
       return duel!.fight
     },
@@ -117,6 +140,8 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
   function end(reason: string, why?: number): void {
     if (line.signal.aborted) return
     line.abort(reason)
+    tell(null) // unless they know already
+    clearTimeout(patience)
     clearInterval(pings)
     socket.close(why)
     friend.changed()
@@ -186,14 +211,16 @@ export function callFriend(code: string, hand: Hand, who: 'Your friend' | 'Your 
   function dial(): void {
     let refused = false
     let gone = friend.left = false
-    socket = ring(`/duel/${code}`, PATIENCE)
+    socket = ring(`/duel/${code}${key ? `/${key}` : ''}`, PATIENCE)
     socket.onmessage = ({ data }) => {
       if (line.signal.aborted) return
       const [notice, detail] = String(data).split(' ')
       if (notice === '!open') {
         if (detail !== undefined) friend.home = detail || null
         wait(`Waiting for ${them}…`)
-      } else if (notice === '!full') {
+      } else if (notice === '!rated') tell(JSON.parse(String(data).slice(7)))
+      else if (notice === '!unrated') tell(null)
+      else if (notice === '!full' || notice === '!no') {
         refused = true
         wait('Two players are already in this duel.')
       } else if (notice === '!here') {

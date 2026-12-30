@@ -9,12 +9,12 @@ const LAST = PAGES * TIERS.length * 4 + 3
 /** Ticks between making an input and it counting. */
 export const MAX_DELAY = 15
 /** How often the two computers check that they still agree, in ticks. Longer than any delay. */
-const CHECK = RATE
+export const CHECK = RATE
 /** A number that holds an input and a digest of the fight: digest * SPLIT + input. */
 const SPLIT = 100
 
 /** One number for the whole state of a fight. */
-function digest(fight: Fight): number {
+export function digest(fight: Fight): number {
   let sum = 0
   for (const c of JSON.stringify(fight)) sum = (sum * 31 + c.charCodeAt(0)) % 1_000_003
   return sum
@@ -29,6 +29,13 @@ export function unpack(n: unknown): Input {
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > LAST) throw new Error('Not an input')
   const cast = (n >> 2) - 1
   return { guard: (n & 1) > 0, drawing: (n & 2) > 0, cast: cast < 0 ? null : { page: Math.floor(cast / TIERS.length), tier: TIERS[cast % TIERS.length] } }
+}
+
+/** The input in a number from another computer, which counts in this tick. Throws unless the digest in it is agreed: ours of the moment it was made. */
+export function receive(packed: unknown, tick: number, delay: number, agreed: number): Input {
+  if (typeof packed !== 'number') throw new Error('Not an input')
+  if (tick >= delay && (tick - delay) % CHECK === 0 && Math.floor(packed / SPLIT) !== agreed) throw new Error('The two fights differ')
+  return unpack(packed % SPLIT)
 }
 
 const flip = (shot: Shot): Shot => ({ ...shot, side: other(shot.side) })
@@ -77,10 +84,7 @@ export function createLockstep(books: [string[], string[]], seat: Side, delay: n
         const input = pack(read())
         sent.push(input + (check ? agreed * SPLIT : 0))
         mine.push(input)
-        const packed = theirs.shift()!
-        const me = unpack(mine.shift()!), friend = unpack(packed % SPLIT)
-        // It was packed delay ticks ago, with the digest of that moment.
-        if (fight.tick >= delay && (fight.tick - delay) % CHECK === 0 && Math.floor(packed / SPLIT) !== agreed) throw new Error('The two fights differ')
+        const me = unpack(mine.shift()!), friend = receive(theirs.shift(), fight.tick, delay, agreed)
         const events = step(fight, seat === 0 ? [me, friend] : [friend, me])
         show(view(), seat === 0 ? events : events.map(mirrorEvent))
       }

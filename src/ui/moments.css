@@ -33,6 +33,7 @@
 .mo-gains p { display: flex; justify-content: space-between; gap: 20px; }
 .mo-gains p span:last-child { text-align: right; }
 .mo-gains b { font-variant-numeric: tabular-nums; }
+.mo-gains .mo-why { color: var(--dim); text-wrap: pretty; }
 .mo-note:empty { display: none; }
 .rc-fell { background: rgb(8 6 15 / .72); }
 .rc-fell .mo-words { margin-block: auto; }

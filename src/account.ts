@@ -261,6 +261,7 @@ export function createAccount(): Account {
           account.rated(result)
         } catch (e) {
           if (!final(e)) throw e
+          known = false // it may have been settled already, and only the answer was lost
         }
       }
       keep(() => { moves = moves.filter((m) => m.id !== duel.id) })
@@ -458,6 +459,8 @@ export function createAccount(): Account {
       try {
         return (await ranked<{ ticket: string }>('/api/ranked/ticket')).ticket
       } catch (e) {
+        // Their rules are not the server's: waiting doesn't help, loading the page again does.
+        if (e instanceof No && e.refused.error === 'invalid') throw e
         const ban = e instanceof No && e.refused.error === 'banned' ? e.refused.ban : undefined
         if (!ban) return null
         if (me) me = { ...me, ban }
@@ -479,6 +482,10 @@ export function createAccount(): Account {
       mark = JSON.stringify(progress) // the server knows already
       saveProgress(progress)
       account.changed()
+    },
+    refresh() {
+      known = false
+      soon(SETTLE)
     },
   }
   return account

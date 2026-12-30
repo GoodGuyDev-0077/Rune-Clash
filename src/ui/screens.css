@@ -32,7 +32,15 @@
 .ti-new { align-self: center; width: 7px; height: 7px; margin-left: -4px; border-radius: 50%; background: var(--gold); }
 .ti-new[hidden] { display: none; }
 .ti-gift { font-size: 18px; }
-.ti-level { position: absolute; top: max(24px, env(safe-area-inset-top)); right: max(32px, env(safe-area-inset-right)); display: flex; gap: 20px; font-size: 18px; text-shadow: 0 1px 8px var(--night); }
+/* Who is playing: the name leads to their account. */
+.rc-title::before { content: ''; position: absolute; inset: 0 0 auto auto; width: 620px; max-width: 100%; height: 130px; background: radial-gradient(ellipse at top right, rgb(8 6 15 / .85), transparent 70%); } /* the moon passes behind it */
+.ti-me { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(32px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 24px; font-size: 18px; white-space: nowrap; text-shadow: 0 1px 8px var(--night), 0 0 3px var(--night); }
+.ti-account { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; }
+.ti-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.ti-sign { font-size: inherit; color: var(--gold); }
+.ti-sign[hidden] { display: none; }
+.ti-account:is(:hover, :focus-visible) .ti-name { box-shadow: inset 0 -2px var(--gold); }
+.ti-level { display: flex; gap: 20px; }
 
 /* ---- waiting: for the arena, a friend, or anyone at all ---- */
 .wa-box { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--foot); display: grid; gap: 16px; }
@@ -82,7 +90,10 @@
   .rc-screen { --edge: 28px; --foot: max(24px, env(safe-area-inset-bottom)); }
   .rc-title h1 { top: max(20px, env(safe-area-inset-top)); left: 18px; width: min(46vw, 24vh); }
   .rc-title .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .85), rgb(8 6 15 / .5) 40%, transparent 62%); }
-  .ti-level { right: 20px; gap: 14px; }
+  /* Beside the logo, one below the other. */
+  .ti-me { right: 20px; max-width: calc(54vw - 46px); flex-direction: column; align-items: flex-end; gap: 0; }
+  .ti-account { max-width: 100%; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; }
+  .ti-level { gap: 14px; }
   .rc-lobby:not(.rc-asleep) .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .92), rgb(8 6 15 / .7) 45%, transparent 75%); }
   .rc-code { font-size: 60px; }
   .rc-meet { background: linear-gradient(to top, rgb(8 6 15 / .9), rgb(8 6 15 / .55) 50%, transparent 80%); }
@@ -92,12 +103,16 @@
   .me-side h2 { font: 700 25px/1.1 var(--text); }
 }
 
+/* Up to nine lines and the logo don't fit above each other. */
+@media (max-height: 700px) and (min-aspect-ratio: 4/5) {
+  .rc-title .rc-list { display: grid; grid-template-columns: auto auto; column-gap: 44px; }
+  .ti-line[data-first], .ti-gift { grid-column: 1 / -1; }
+}
+
 /* ---- lying phones ---- */
 @media (max-height: 500px) {
   .rc-screen { --edge: max(36px, env(safe-area-inset-left)); --foot: max(18px, env(safe-area-inset-bottom)); }
   .rc-title h1 { top: max(12px, env(safe-area-inset-top)); width: 32vh; }
-  .rc-title .rc-list { display: grid; grid-template-columns: auto auto; column-gap: 44px; }
-  .ti-line[data-first], .ti-gift { grid-column: 1 / -1; }
   .ti-line[data-first] { margin: 0; font-size: 28px; }
   .wa-box { gap: 8px; }
   .wa-box:has([open]) .wa-code { display: none; }

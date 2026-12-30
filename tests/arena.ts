@@ -20,6 +20,7 @@ export async function startArena(options: { gameId?: string } = {}) {
   const db = testDb()
   const arena = app(db, { adminKey: ADMIN_KEY, ...options })
   const server = createServer((request, response) => arena.handle(request, response, () => response.end('Runeclash')))
+  server.keepAliveTimeout = 120_000
   const line = arena.listen(server)
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up))
   const { port } = server.address() as AddressInfo

@@ -320,14 +320,16 @@ export interface Account {
   board(): Promise<Board>
   /** For the statistics. Kept until the server has it. */
   report(duel: Omit<DuelReport, 'key' | 'at'>): void
-  /** To stand in the ranked line, with everything saved first. null: the server can't be reached. Throws when banned. */
+  /** To stand in the ranked line, with everything saved first. null: the server can't be reached. Throws when banned, or when the page is too old. */
   ticket(): Promise<string | null>
   /** Nobody came: a bot that counts. null: the server can't be reached. */
   bot(): Promise<BotDuel | null>
-  /** Sends the moves of a duel with a bot. Kept and sent again later when the server can't be reached: null then. */
+  /** Sends the moves of a duel with a bot, [] to give up. Kept and sent again later when the server can't be reached: null then. */
   finish(id: number, moves: number[]): Promise<Rated | null>
   /** The server has told over the duel's own line how it went. */
   rated(result: Rated): void
+  /** Something may have changed on the server that nobody told us: the rating, after a duel that was left. */
+  refresh(): void
 }
 
 /** src/ui/account.ts. Both resolve when the player goes back. */

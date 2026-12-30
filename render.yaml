@@ -19,6 +19,7 @@ services:
         - src/rules/** # the relay runs ranked duels again, by the same rules as the game
         - src/friend.ts
         - src/progress.ts
+        - src/bot.ts
         - package.json
         - package-lock.json
         - .node-version
