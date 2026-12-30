@@ -6,3 +6,6 @@ dist-crazygames
 .agents
 .claude/skills
 .vitest
+# Recordings the sounds are mixed from; art/sound/mix.py fetches them
+art/sound/raw
+__pycache__
